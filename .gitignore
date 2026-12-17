@@ -1,0 +1,9 @@
+# Old versions (kept locally only)
+old/
+
+# Design reference screenshots (not ours to publish)
+ref*.png
+ref*.PNG
+
+# MetaEditor build logs
+*.log

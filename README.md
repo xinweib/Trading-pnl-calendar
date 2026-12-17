@@ -1,0 +1,103 @@
+# PnL Calendar for MetaTrader 5
+
+A trading journal calendar that runs inside MetaTrader 5. Attach it to any chart to see your closed trades as a monthly P&L calendar. Above the calendar is a row of stats cards, and down the right side are weekly totals. You can show results in your account currency or in R multiples. Click any day to see every trade from that day, including its comment.
+
+It reads your account history only. **It never opens, modifies or closes trades.**
+
+![Dashboard in dark mode](examples/dashboard-dark.png)
+
+## Features
+
+
+ **Monthly calendar.** Each day shows its net P&L, number of trades and win rate. Green days are up, red days are down. Today is outlined.
+- **Weekly totals.** A column on the right shows each week's P&L and how many days you traded.
+- **Stats cards** for the month on screen:
+  - **Net P&L**, with trade count, gross profit and fees
+  - **Trade win %**, with a wins / breakeven / losses gauge and expectancy
+  - **Profit factor**, with a donut chart and average R per trade
+  - **Day win %**, with a green / flat / red days gauge
+  - **Avg win / avg loss**, with comparison bars
+- **$ / R toggle.** Switch the whole dashboard between account currency and R multiples.
+- **Day details.** Click a day to see:
+  - its total, win rate, best, worst and average trade
+  - a P&L breakdown by symbol
+  - a trade list with time, symbol, side, lots, profit, R and comment
+- **Trade details.** Click a trade in the list to see its ticket, magic number, open and close times and prices, stop loss, 1R value, gross and fees, and the full comment.
+- **Light and dark themes**, switched with one click.
+- **Live updates.** When a trade closes, the dashboard redraws.
+- **Filters.** Limit the dashboard to one magic number or one symbol, for example to track a single EA.
+
+| Light mode | R multiple view |
+|---|---|
+| ![Light mode](examples/dashboard-light.png) | ![R-multiple view](examples/r-multiple-view.png) |
+
+![Day details with trade comments](examples/day-details.png)
+
+## Installation
+
+1. Download `PnL Calendar.mq5`. A compiled `PnL Calendar.ex5` is also provided.
+2. In MetaTrader 5, open **File → Open Data Folder** and copy the file into `MQL5/Experts/`.
+3. If you copied the `.mq5`, open it in MetaEditor and press **Compile** (F7).
+4. Back in MetaTrader, refresh the **Navigator** panel, then drag **PnL Calendar** onto a chart.
+
+Use a chart you don't need for trading. By default the dashboard hides the candles and fills the whole chart. Removing the EA restores the chart. It doesn't need algo trading enabled because it never sends orders.
+
+## Controls
+
+| Action | How |
+|---|---|
+| Previous / next month | `‹` `›` buttons, or the ← → keys |
+| Jump back to the current month | **This month** |
+| Switch between $ and R | the **$ \| R** toggle |
+| Switch light / dark theme | the moon / sun button |
+| Open a day | click a day that has trades |
+| Previous / next trading day (in day details) | `‹` `›` buttons, or the ← → keys |
+| Scroll the trade list | mouse wheel, ↑ ↓ keys, or click the scrollbar |
+| Show a trade's full details | click the trade |
+| Close day details | `×`, Esc, or click outside the panel |
+
+Your $ / R and theme choices are remembered for each chart, including when you change timeframe.
+
+## Inputs
+
+| Input | Default | Description |
+|---|---|---|
+| Magic number filter (-1 = all) | `-1` | Only count trades with this magic number. `-1` counts all trades. |
+| Symbol filter (empty = all) | *(empty)* | Only count trades on this symbol. Leave empty for all symbols. |
+| Shift day boundary vs server time (hours) | `0` | Hours added to server time before a trade is assigned to a day. Use this to make days start at your local midnight. |
+| How 1R is measured | Initial stop loss | **Initial stop loss**: 1R is the money the trade would have lost at its original SL. **Fixed amount**: 1R is the amount set in the next input. |
+| 1R in account currency | `0` | 1R in account currency. In *Fixed amount* mode it applies to every trade. In *Initial stop loss* mode it is the fallback for trades opened without an SL. `0` means no fallback. |
+| Start in R mode (toggle on the dashboard) | `false` | Open the dashboard in R instead of currency. |
+| Start in dark mode (toggle on the dashboard) | `false` | Open the dashboard in dark mode. |
+| Show stats cards (when there is room) | `true` | Show the stats row. It is hidden automatically when the chart window is too short. |
+| Show weekly total column | `true` | Show weekly totals on the right. |
+| Week starts on Monday | `false` | Use Monday first weeks instead of Sunday first. |
+| Extra UI scale | `1.0` | Make everything larger or smaller. |
+| Hide candles behind the dashboard | `true` | Hide the candles behind the dashboard. |
+| InpFont | `Segoe UI` | Font used for all text. |
+
+## How the numbers are calculated
+
+- **One trade = one closing deal.** If you close a position in three parts, it counts as three trades. Each trade is assigned to the day it closed.
+- **Profit** is net: profit + swap + commission + fees. The opening commission is shared across partial closes by volume. The *Gross* and *Fees* figures on the Net P&L card are shown separately.
+- **Deposits, withdrawals and other balance operations** are ignored.
+- **Days** follow broker server time, adjusted by the day boundary shift input.
+- **R multiple** = net profit ÷ 1R.
+  - 1R comes from the stop loss when the trade was opened: first the opening deal, then the opening order.
+  - If you moved the SL afterwards, the original value is still used.
+  - Trades without an initial SL show "—" in R mode, unless *1R in account currency* is set. They are counted as "w/o SL" in the summaries.
+- **Win / loss.** A trade or day is a win if its net profit is above zero and a loss if it is below. Exactly zero counts as breakeven.
+- **Day colours** always follow the net money result. In R mode a day can therefore show a negative R on a green card. This happens when the day's trades without an SL made money while the ones with an SL lost.
+- **Weekly totals** cover the full calendar row, including days from the next or previous month at the start or end of the calendar.
+
+## Requirements and notes
+
+- MetaTrader 5. Netting and hedging accounts are both supported.
+- The dashboard is drawn on a canvas sized to the chart window, so it redraws when you resize the window.
+- It reads your full account history each time it updates. On accounts with a very large history, the first draw may take a moment.
+- In the Strategy Tester it only shows trades from the current test.
+- Text sizing follows your Windows display scaling. If anything looks cramped or oversized, change *Extra UI scale*.
+
+## License
+
+Released under the [MIT License](LICENSE).
