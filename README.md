@@ -1,15 +1,25 @@
+<div align="center">
+
+<img src="assets/logo.png" alt="PnL Calendar logo" width="180">
+
 # PnL Calendar for MetaTrader 5
 
-A trading journal calendar that runs inside MetaTrader 5. Attach it to any chart to see your closed trades as a monthly P&L calendar. Above the calendar is a row of stats cards, and down the right side are weekly totals. You can show results in your account currency or in R multiples. Click any day to see every trade from that day, including its comment.
+![Platform](https://img.shields.io/badge/Platform-MetaTrader%205-blue)
+![Language](https://img.shields.io/badge/Language-MQL5%20(100%25%20Native)-brightgreen)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![MQL5 Market](https://img.shields.io/badge/MQL5%20Market-Free%20download-orange)](https://www.mql5.com/en/market/product/218242)
+
+</div>
+
+A trading dashboard that runs inside MetaTrader 5. Attach it to any chart to see your closed trades as a monthly P&L calendar. Above the calendar is a row of stats cards, and down the right side are weekly totals. You can show results in your account currency or in R multiples. Click any day to see every trade from that day, including its comment.
 
 It reads your account history only. **It never opens, modifies or closes trades.**
 
-![Dashboard in dark mode](examples/dashboard-dark.png)
+![Dashboard in light mode](examples/dashboard-light.png)
 
 ## Features
 
-
- **Monthly calendar.** Each day shows its net P&L, number of trades and win rate. Green days are up, red days are down. Today is outlined.
+- **Monthly calendar.** Each day shows its net P&L, number of trades and win rate. Green days are up, red days are down. Today is outlined.
 - **Weekly totals.** A column on the right shows each week's P&L and how many days you traded.
 - **Stats cards** for the month on screen:
   - **Net P&L**, with trade count, gross profit and fees
@@ -27,13 +37,17 @@ It reads your account history only. **It never opens, modifies or closes trades.
 - **Live updates.** When a trade closes, the dashboard redraws.
 - **Filters.** Limit the dashboard to one magic number or one symbol, for example to track a single EA.
 
-| Light mode | R multiple view |
+| Dark mode | R-multiple view |
 |---|---|
-| ![Light mode](examples/dashboard-light.png) | ![R-multiple view](examples/r-multiple-view.png) |
+| ![Dark mode](examples/dashboard-dark.png) | ![R-multiple view](examples/r-multiple-view.png) |
 
 ![Day details with trade comments](examples/day-details.png)
 
 ## Installation
+
+**Easiest:** install it for free from the [MQL5 Market](https://www.mql5.com/en/market/product/218242). It appears under **Navigator → Expert Advisors → Market**.
+
+**From source:**
 
 1. Download `PnL Calendar.mq5`. A compiled `PnL Calendar.ex5` is also provided.
 2. In MetaTrader 5, open **File → Open Data Folder** and copy the file into `MQL5/Experts/`.
