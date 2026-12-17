@@ -93,6 +93,7 @@ struct TradeRec
    bool              hasR;
    int               digits;
    string            comment;
+   string            entryCmt;    // comment of the opening deal (used to group strategies)
    long              magic;
    ulong             ticket;      // closing deal ticket
   };
@@ -114,7 +115,17 @@ struct HitBox { int key, x, y, w, h; };
 #define M_TRACK  5
 #define M_ROWS   6
 #define M_HDR    10         // + column index (sortable headers)
-#define M_ROW    1000       // + trade index within the day
+#define M_ROW    1000       // + trade index within the list
+#define M_BACK   7
+#define R_ROWS   8
+#define R_SCOPE  20         // + 0 month on screen, 1 all time
+#define R_GRP    22         // + 0 magic + comment, 1 magic, 2 comment
+#define R_HDR    30         // + ranking column
+#define R_ROW    1000000    // + position in the ranking
+#define K_RANK   7
+#define V_DAY    1
+#define V_RANK   2
+#define V_GROUP  3
 
 TradeRec g_trades[];
 int      g_year, g_month;
@@ -140,6 +151,13 @@ int      g_off = 0, g_vis = 1, g_dayN = 0;
 ulong    g_selTicket = 0;
 int      g_sortCol = 0;          // 0 Time, 1 Symbol, 2 Type, 3 Lots, 4 Profit, 5 R, 6 Comment
 bool     g_sortDesc = false;
+int      g_view = 0;               // V_DAY / V_RANK / V_GROUP while the overlay is open
+string   g_groupKey = "";
+bool     g_rankAll = false;        // ranking period: false = month on screen, true = all time
+int      g_groupBy = 0;            // 0 magic + comment, 1 magic, 2 comment
+int      g_rSortCol = 6;           // 1 Strategy, 2 Trades, 3 Win %, 4 PF, 5 Avg, 6 Net
+bool     g_rSortDesc = true;
+int      g_rOff = 0, g_rVis = 1;
 int      g_trackY = 0, g_thumbY = 0, g_thumbH = 0;
 
 string MONTHS[12] = {"January","February","March","April","May","June","July",
@@ -528,6 +546,7 @@ void LoadHistory()
 
       StringTrimLeft(entryCmt); StringTrimRight(entryCmt);
       StringTrimLeft(exitCmt);  StringTrimRight(exitCmt);
+      r.entryCmt = entryCmt;
       if(entryCmt != "" && exitCmt != "" && entryCmt != exitCmt)
          r.comment = entryCmt + " | " + exitCmt;
       else
@@ -744,6 +763,14 @@ void ThemeIcon(CCanvas &cv, int cx, int cy, color bg)
      }
   }
 
+void RankIcon(CCanvas &cv, int cx, int cy, color c)
+  {   // podium: 2nd, 1st, 3rd
+   int w = MathMax(S(4.5), 4), g = MathMax(S(1.5), 1), base = cy + S(7);
+   FillRR(cv, cx - w / 2 - g - w, base - S(9), w, S(9), MathMax(S(1), 1), A(c));
+   FillRR(cv, cx - w / 2, base - S(14), w, S(14), MathMax(S(1), 1), A(c));
+   FillRR(cv, cx + w / 2 + g, base - S(6), w, S(6), MathMax(S(1), 1), A(c));
+  }
+
 void DrawMain()
   {
    if(g_W <= 0 || g_H <= 0)
@@ -782,6 +809,11 @@ void DrawMain()
    Btn(g_cv, rx, hy, bh, bh, g_hover == K_THEME);
    ThemeIcon(g_cv, rx + bh / 2, hy + bh / 2, g_hover == K_THEME ? P_SEG : P_CARD);
    AddHit(g_hits, K_THEME, rx, hy, bh, bh);
+
+   rx -= S(10) + bh;
+   Btn(g_cv, rx, hy, bh, bh, g_hover == K_RANK);
+   RankIcon(g_cv, rx + bh / 2, hy + bh / 2, P_TEXT);
+   AddHit(g_hits, K_RANK, rx, hy, bh, bh);
 
    int segW = S(88);
    rx -= S(10) + segW;
@@ -1062,7 +1094,415 @@ void MiniStat(CCanvas &cv, int x, int y, int w, int h, string label, string valu
 
 string Price(double p, int digits) { return (p > 0) ? DoubleToString(p, digits) : "—"; }
 
-void DrawModal()
+//+------------------------------------------------------------------+
+//| Strategy ranking                                                 |
+//+------------------------------------------------------------------+
+struct GroupRec
+  {
+   string            key, name, sub, cmt;
+   long              magic;
+   bool              multiMagic, multiCmt;
+   int               n, wins, losses, rN;
+   double            netV, winV, lossV;
+  };
+
+bool InScope(int i)
+  {
+   if(g_rankAll)
+      return true;
+   MqlDateTime t;
+   TimeToStruct(g_trades[i].dayKey, t);
+   return (t.year == g_year && t.mon == g_month);
+  }
+
+string CmtLabel(string c)  { return (c == "") ? "(no comment)" : c; }
+string MagicLabel(long m)  { return (m == 0) ? "Manual" : "Magic " + IntegerToString(m); }
+string ScopeLabel()        { return g_rankAll ? "All time" : MONTHS[g_month - 1] + " " + IntegerToString(g_year); }
+
+string GroupKeyOf(int i)
+  {
+   string c = CmtLabel(g_trades[i].entryCmt);
+   if(g_groupBy == 1)
+      return IntegerToString(g_trades[i].magic);
+   if(g_groupBy == 2)
+      return c;
+   return IntegerToString(g_trades[i].magic) + "\n" + c;
+  }
+
+double GroupAvg(const GroupRec &g)
+  {
+   int d = g_unitR ? g.rN : g.n;
+   return (d > 0) ? g.netV / d : 0;
+  }
+
+double GroupMetric(const GroupRec &g, int col)
+  {
+   switch(col)
+     {
+      case 2: return g.n;
+      case 3: return (g.n > 0) ? (double)g.wins / g.n : 0;
+      case 4: return (g.lossV < 0) ? g.winV / -g.lossV : (g.winV > 0 ? 1e12 : 0);
+      case 5: return GroupAvg(g);
+     }
+   return g.netV;
+  }
+
+int CompareGroups(GroupRec &g[], int a, int b)
+  {
+   int c = 0;
+   if(g_rSortCol == 1)
+      c = StringCompare(g[a].name, g[b].name, false);
+   else
+     {
+      double va = GroupMetric(g[a], g_rSortCol), vb = GroupMetric(g[b], g_rSortCol);
+      c = (va < vb) ? -1 : (va > vb ? 1 : 0);
+     }
+   if(c != 0)
+      return g_rSortDesc ? -c : c;
+   if(g[a].netV != g[b].netV)
+      return (g[a].netV > g[b].netV) ? -1 : 1;
+   return StringCompare(g[a].name, g[b].name, false);
+  }
+
+// groups of the current period; ord = display order, rank = position by net result
+void BuildGroups(GroupRec &g[], int &ord[], int &rank[])
+  {
+   ArrayResize(g, 0);
+   CHashMap<string, int> map;
+   int ng = 0, nT = ArraySize(g_trades);
+   for(int i = 0; i < nT; i++)
+     {
+      if(!InScope(i))
+         continue;
+      string k = GroupKeyOf(i);
+      string c = CmtLabel(g_trades[i].entryCmt);
+      int gi;
+      if(!map.TryGetValue(k, gi))
+        {
+         gi = ng++;
+         ArrayResize(g, ng, 32);
+         g[gi].key = k; g[gi].cmt = c; g[gi].magic = g_trades[i].magic;
+         g[gi].multiMagic = false; g[gi].multiCmt = false;
+         g[gi].n = 0; g[gi].wins = 0; g[gi].losses = 0; g[gi].rN = 0;
+         g[gi].netV = 0; g[gi].winV = 0; g[gi].lossV = 0;
+         map.Add(k, gi);
+        }
+      else
+        {
+         if(g[gi].magic != g_trades[i].magic) g[gi].multiMagic = true;
+         if(g[gi].cmt != c)                   g[gi].multiCmt = true;
+        }
+      double p = g_trades[i].profit, v = Val(g_trades[i]);
+      g[gi].n++;
+      if(p > 0) g[gi].wins++; else if(p < 0) g[gi].losses++;
+      g[gi].netV += v;
+      if(v > 0) g[gi].winV += v; else if(v < 0) g[gi].lossV += v;
+      if(g_trades[i].hasR) g[gi].rN++;
+     }
+   for(int i = 0; i < ng; i++)
+     {
+      if(g_groupBy == 1)
+        {
+         g[i].name = MagicLabel(g[i].magic);
+         g[i].sub  = g[i].multiCmt ? "Several comments" : g[i].cmt;
+        }
+      else if(g_groupBy == 2)
+        {
+         g[i].name = g[i].cmt;
+         g[i].sub  = g[i].multiMagic ? "Several magic numbers" : MagicLabel(g[i].magic);
+        }
+      else
+        {
+         g[i].name = g[i].cmt;
+         g[i].sub  = MagicLabel(g[i].magic);
+        }
+     }
+   ArrayResize(ord, ng);
+   ArrayResize(rank, ng);
+   for(int i = 0; i < ng; i++)
+     {
+      ord[i] = i;
+      int rk = 1;
+      for(int j = 0; j < ng; j++)
+         if(g[j].netV > g[i].netV + 1e-9)
+            rk++;
+      rank[i] = rk;
+     }
+   for(int a = 1; a < ng; a++)
+     {
+      int v = ord[a], b = a - 1;
+      while(b >= 0 && CompareGroups(g, ord[b], v) > 0)
+        {
+         ord[b + 1] = ord[b];
+         b--;
+        }
+      ord[b + 1] = v;
+     }
+  }
+
+void SortIdx(int &idx[])
+  {
+   int n = ArraySize(idx);
+   for(int a = 1; a < n; a++)
+     {
+      int v = idx[a], b = a - 1;
+      while(b >= 0 && CompareTrades(idx[b], v) > 0)
+        {
+         idx[b + 1] = idx[b];
+         b--;
+        }
+      idx[b + 1] = v;
+     }
+  }
+
+// trades shown in the trade view: one day, or one strategy of the ranking
+void ModalTrades(int &idx[])
+  {
+   if(g_view != V_GROUP)
+     {
+      SortedDayTrades(g_modalDay, idx);
+      return;
+     }
+   ArrayResize(idx, 0);
+   int n = 0, nT = ArraySize(g_trades);
+   for(int i = 0; i < nT; i++)
+      if(InScope(i) && GroupKeyOf(i) == g_groupKey)
+        {
+         ArrayResize(idx, n + 1, 256);
+         idx[n++] = i;
+        }
+   SortIdx(idx);
+  }
+
+void GroupTitle(string &name, string &sub)
+  {
+   GroupRec g[];
+   int ord[], rank[];
+   BuildGroups(g, ord, rank);
+   name = g_groupKey;
+   sub = "";
+   for(int i = 0; i < ArraySize(g); i++)
+      if(g[i].key == g_groupKey)
+        {
+         name = g[i].name;
+         sub  = g[i].sub + "  ·  Rank #" + IntegerToString(rank[i]);
+         break;
+        }
+  }
+
+string TimeCell(datetime t)
+  {
+   MqlDateTime c;
+   TimeToStruct(t, c);
+   string hm = TwoDigits(c.hour) + ":" + TwoDigits(c.min);
+   if(g_view != V_GROUP)
+      return hm;
+   return TwoDigits(c.day) + " " + StringSubstr(MONTHS[c.mon - 1], 0, 3) + " " + hm;
+  }
+
+int SegWidth(string &labels[])
+  {
+   int tot = 2 * S(4);
+   for(int i = 0; i < ArraySize(labels); i++)
+      tot += TW(g_mv, labels[i], 9.5, FW_SEMIBOLD) + S(26);
+   return tot;
+  }
+
+void Segmented(int x, int y, int h, string &labels[], int active, int baseKey)
+  {
+   int pad = S(4);
+   Card(g_mv, x, y, SegWidth(labels), h, S(10), P_SEG, P_BORDER);
+   int cx = x + pad;
+   for(int i = 0; i < ArraySize(labels); i++)
+     {
+      int w = TW(g_mv, labels[i], 9.5, FW_SEMIBOLD) + S(26);
+      if(i == active)
+         Card(g_mv, cx, y + pad, w, h - 2 * pad, S(7), P_CARD, P_BORDER);
+      bool hv = (g_mHover == baseKey + i);
+      T(g_mv, cx + w / 2, y + h / 2, labels[i], 9.5, i == active ? P_TEXT : (hv ? P_SUB : P_MUTED),
+        TA_CENTER | TA_VCENTER, FW_SEMIBOLD);
+      AddHit(g_mhits, baseKey + i, cx, y, w, h);
+      cx += w;
+     }
+  }
+
+void CloseX(int cbx, int hy, int bh)
+  {
+   if(g_mHover == M_CLOSE)
+      FillRR(g_mv, cbx, hy, bh, bh, S(9), A(P_SEG));
+   int cc = S(6);
+   Line(g_mv, cbx + bh / 2 - cc, hy + bh / 2 - cc, cbx + bh / 2 + cc, hy + bh / 2 + cc, P_MUTED, MathMax(S(2), 2));
+   Line(g_mv, cbx + bh / 2 + cc, hy + bh / 2 - cc, cbx + bh / 2 - cc, hy + bh / 2 + cc, P_MUTED, MathMax(S(2), 2));
+   AddHit(g_mhits, M_CLOSE, cbx, hy, bh, bh);
+  }
+
+void ModalFrame(int &mx, int &my, int &mw, int &mh)
+  {
+   g_mv.Erase(A(clrBlack, (uchar)(g_dark ? 150 : 95)));
+   ArrayResize(g_mhits, 0);
+   mw = MathMin(S(1080), g_W - S(40));
+   mh = MathMin(S(740), g_H - S(40));
+   mx = (g_W - mw) / 2;
+   my = (g_H - mh) / 2;
+   for(int s = 3; s >= 1; s--)
+      FillRR(g_mv, mx - s * S(2), my - s * S(2) + S(6), mw + s * S(4), mh + s * S(4), S(16) + s * S(2), A(clrBlack, 14));
+   Card(g_mv, mx, my, mw, mh, S(16), P_CARD, P_BORDER);
+   AddHit(g_mhits, M_BODY, mx, my, mw, mh);
+  }
+
+void Scrollbar(int sx, int top, int trH, int n, int vis, int off)
+  {
+   int maxOff = MathMax(n - vis, 1);
+   g_trackY = top;
+   FillRR(g_mv, sx, top, S(5), trH, S(3), A(P_SEG));
+   g_thumbH = MathMax(trH * vis / n, S(24));
+   g_thumbY = top + (int)((trH - g_thumbH) * (double)off / maxOff);
+   FillRR(g_mv, sx, g_thumbY, S(5), g_thumbH, S(3), A(P_TRACK));
+   AddHit(g_mhits, M_TRACK, sx - S(6), top, S(16), trH);
+  }
+
+void DrawRanking()
+  {
+   int mx, my, mw, mh;
+   ModalFrame(mx, my, mw, mh);
+
+   GroupRec g[];
+   int ord[], rank[];
+   BuildGroups(g, ord, rank);
+   int ng = ArraySize(ord), tn = 0;
+   double maxAbs = 0;
+   for(int i = 0; i < ng; i++)
+     {
+      tn += g[i].n;
+      maxAbs = MathMax(maxAbs, MathAbs(g[i].netV));
+     }
+
+   //--- header
+   int hy = my + S(18), bh = S(34);
+   FillRR(g_mv, mx + S(20), hy, bh, bh, S(9), A(P_SEG));
+   RankIcon(g_mv, mx + S(20) + bh / 2, hy + bh / 2, P_ACCENT);
+   T(g_mv, mx + S(20) + bh + S(14), hy + bh / 2, "Strategy ranking", 14, P_TEXT, TA_LEFT | TA_VCENTER, FW_BOLD);
+   CloseX(mx + mw - S(20) - bh, hy, bh);
+   g_mv.FillRectangle(mx + 1, my + S(70), mx + mw - 2, my + S(70), A(P_BORDER));
+
+   //--- period and grouping switches
+   int cy = my + S(86), ch = S(34);
+   string gl[3];
+   gl[0] = "Magic + Comment"; gl[1] = "Magic"; gl[2] = "Comment";
+   string sl[2];
+   sl[0] = StringSubstr(MONTHS[g_month - 1], 0, 3) + " " + IntegerToString(g_year); sl[1] = "All time";
+   int gw = SegWidth(gl), sw = SegWidth(sl);
+   int gx = mx + mw - S(24) - gw, sx = gx - S(10) - sw;
+   Segmented(gx, cy, ch, gl, g_groupBy, R_GRP);
+   Segmented(sx, cy, ch, sl, g_rankAll ? 1 : 0, R_SCOPE);
+   string info = IntegerToString(ng) + (ng == 1 ? " strategy" : " strategies") + "  ·  " +
+                 IntegerToString(tn) + " trades  ·  " + ScopeLabel();
+   T(g_mv, mx + S(24), cy + ch / 2, Fit(g_mv, info, sx - S(16) - (mx + S(24)), 10), 10, P_SUB, TA_LEFT | TA_VCENTER);
+
+   //--- table
+   int tx = mx + S(20), ty = cy + ch + S(18), tw = mw - S(40), th = my + mh - S(20) - ty;
+   Card(g_mv, tx, ty, tw, th, S(12), P_CARD, P_BORDER);
+   double cf[7] = {0.025, 0.08, 0.44, 0.52, 0.60, 0.68, 0.78};
+   string cn[7] = {"#", "Strategy", "Trades", "Win %", "PF", "Avg", "Net"};
+   int hdrY = ty + S(22);
+   for(int c = 0; c < 7; c++)
+     {
+      int hx  = tx + (int)(tw * cf[c]);
+      int hx2 = (c < 6) ? tx + (int)(tw * cf[c + 1]) : tx + tw - S(6);
+      if(c == 0)
+        {
+         T(g_mv, hx + S(12), hdrY, cn[c], 9, P_MUTED, TA_CENTER | TA_VCENTER, FW_SEMIBOLD);
+         continue;
+        }
+      bool active = (c == g_rSortCol), hh = (g_mHover == R_HDR + c);
+      if(hh)
+         FillRR(g_mv, hx - S(8), hdrY - S(13), hx2 - hx, S(26), S(7), A(P_SEG));
+      color hc = (active || hh) ? P_TEXT : P_MUTED;
+      if(c == 6)
+        {
+         int nx = tx + tw - S(20);
+         T(g_mv, nx, hdrY, cn[c], 9, hc, TA_RIGHT | TA_VCENTER, FW_SEMIBOLD);
+         if(active)
+            SortArrow(g_mv, nx - TW(g_mv, cn[c], 9, FW_SEMIBOLD) - S(10), hdrY, g_rSortDesc, P_ACCENT);
+        }
+      else
+        {
+         T(g_mv, hx, hdrY, cn[c], 9, hc, TA_LEFT | TA_VCENTER, FW_SEMIBOLD);
+         if(active)
+            SortArrow(g_mv, hx + TW(g_mv, cn[c], 9, FW_SEMIBOLD) + S(10), hdrY, g_rSortDesc, P_ACCENT);
+        }
+      AddHit(g_mhits, R_HDR + c, hx - S(8), hdrY - S(15), hx2 - hx, S(30));
+     }
+   g_mv.FillRectangle(tx + 1, ty + S(44), tx + tw - 2, ty + S(44), A(P_BORDER));
+
+   int rowH = S(54), rowsTop = ty + S(46), rowsBot = ty + th - S(6);
+   g_rVis = MathMax((rowsBot - rowsTop) / rowH, 1);
+   int maxOff = MathMax(ng - g_rVis, 0);
+   if(g_rOff > maxOff) g_rOff = maxOff;
+   if(g_rOff < 0)      g_rOff = 0;
+   AddHit(g_mhits, R_ROWS, tx, rowsTop, tw, rowsBot - rowsTop);
+   int sbW = (ng > g_rVis) ? S(14) : 0;
+
+   if(ng == 0)
+      T(g_mv, tx + tw / 2, rowsTop + S(40), "No closed trades in " + (g_rankAll ? "the account history" : ScopeLabel()),
+        10, P_MUTED, TA_CENTER | TA_VCENTER);
+
+   color medal[3];
+   medal[0] = C'234,179,8'; medal[1] = C'148,163,184'; medal[2] = C'205,127,50';
+   for(int r = 0; r < g_rVis && g_rOff + r < ng; r++)
+     {
+      int p = g_rOff + r, gi = ord[p];
+      int top = rowsTop + r * rowH, ry = top + rowH / 2;
+      if(g_mHover == R_ROW + p)
+         FillRR(g_mv, tx + S(6), top + S(3), tw - S(12) - sbW, rowH - S(6), S(8), A(P_SEG));
+      AddHit(g_mhits, R_ROW + p, tx, top, tw - sbW, rowH);
+
+      // rank (medals for the top three profitable strategies)
+      int bxc = tx + (int)(tw * cf[0]) + S(12), rk = rank[gi];
+      if(rk <= 3 && g[gi].netV > 0.0049)
+        {
+         Disc(g_mv, bxc, ry, S(13), A(medal[rk - 1]));
+         T(g_mv, bxc, ry, IntegerToString(rk), 9.5, clrWhite, TA_CENTER | TA_VCENTER, FW_BOLD);
+        }
+      else
+         T(g_mv, bxc, ry, IntegerToString(rk), 9.5, P_MUTED, TA_CENTER | TA_VCENTER, FW_SEMIBOLD);
+
+      // strategy name + magic / comment
+      int sx0 = tx + (int)(tw * cf[1]), swid = (int)(tw * (cf[2] - cf[1])) - S(14);
+      T(g_mv, sx0, ry - S(9), Fit(g_mv, g[gi].name, swid, 10.5, FW_SEMIBOLD), 10.5, P_TEXT, TA_LEFT | TA_VCENTER, FW_SEMIBOLD);
+      T(g_mv, sx0, ry + S(11), Fit(g_mv, g[gi].sub, swid, 8.5), 8.5, P_MUTED, TA_LEFT | TA_VCENTER);
+
+      bool noR = g_unitR && g[gi].rN == 0;
+      double avg = GroupAvg(g[gi]);
+      string pf = (g[gi].lossV < 0) ? DoubleToString(g[gi].winV / -g[gi].lossV, 2) : (g[gi].winV > 0 ? "∞" : "—");
+      T(g_mv, tx + (int)(tw * cf[2]), ry, IntegerToString(g[gi].n), 10, P_TEXT, TA_LEFT | TA_VCENTER);
+      T(g_mv, tx + (int)(tw * cf[3]), ry, DoubleToString(100.0 * g[gi].wins / MathMax(g[gi].n, 1), 1) + "%", 10, P_TEXT, TA_LEFT | TA_VCENTER);
+      T(g_mv, tx + (int)(tw * cf[4]), ry, pf, 10, P_TEXT, TA_LEFT | TA_VCENTER);
+      T(g_mv, tx + (int)(tw * cf[5]), ry, noR ? "—" : Fmt(avg), 10, noR ? P_FADED : PnlColor(avg), TA_LEFT | TA_VCENTER, FW_SEMIBOLD);
+
+      // net: bar sized against the biggest result, then the value
+      int bx = tx + (int)(tw * cf[6]), bwid = (int)(tw * 0.085);
+      FillRR(g_mv, bx, ry - S(3), bwid, S(6), S(3), A(P_SEG));
+      if(maxAbs > 0 && !noR)
+        {
+         int vw = (int)MathRound(bwid * MathAbs(g[gi].netV) / maxAbs);
+         if(vw >= S(4))
+            FillRR(g_mv, bx, ry - S(3), vw, S(6), S(3), A(g[gi].netV >= 0 ? P_GREEN : P_RED));
+        }
+      T(g_mv, tx + tw - S(20) - sbW, ry, noR ? "—" : Fmt(g[gi].netV), 11, noR ? P_FADED : PnlColor(g[gi].netV),
+        TA_RIGHT | TA_VCENTER, FW_BOLD);
+
+      if(p < ng - 1 && r < g_rVis - 1)
+         g_mv.FillRectangle(tx + S(14), top + rowH, tx + tw - S(14) - sbW, top + rowH, A(P_BORDER));
+     }
+
+   g_thumbH = 0;
+   if(ng > g_rVis)
+      Scrollbar(tx + tw - S(12), rowsTop + S(4), g_rVis * rowH - S(8), ng, g_rVis, g_rOff);
+   g_mv.Update(false);
+  }
+
+void DrawTradeModal()
   {
    if(!g_mvOn)
       return;
@@ -1071,7 +1511,7 @@ void DrawModal()
    ArrayResize(g_mhits, 0);
 
    int idx[];
-   SortedDayTrades(g_modalDay, idx);
+   ModalTrades(idx);
    int n = ArraySize(idx);
    g_dayN = n;
 
@@ -1103,11 +1543,30 @@ void DrawModal()
    Btn(g_mv, mx + S(20) + bh + S(8), hy, bh, bh, g_mHover == M_NEXT);
    Chevron(g_mv, mx + S(20) + bh + S(8) + bh / 2, hy + bh / 2, +1, P_TEXT);
    AddHit(g_mhits, M_NEXT, mx + S(20) + bh + S(8), hy, bh, bh);
-   MqlDateTime dd;
-   TimeToStruct(g_modalDay, dd);
-   string dstr = WDAYS[dd.day_of_week] + ", " + MONTHS[dd.mon - 1] + " " + IntegerToString(dd.day) + ", " + IntegerToString(dd.year);
-   T(g_mv, mx + S(20) + 2 * bh + S(24), hy + bh / 2, dstr, 14, P_TEXT, TA_LEFT | TA_VCENTER, FW_BOLD);
+   int ttx = mx + S(20) + 2 * bh + S(24);
    int cbx = mx + mw - S(20) - bh;
+   if(g_view == V_GROUP)
+     {
+      string bl = "Ranking";
+      int bw2 = TW(g_mv, bl, 10, FW_SEMIBOLD) + S(40);
+      int bx2 = cbx - S(10) - bw2;
+      Btn(g_mv, bx2, hy, bw2, bh, g_mHover == M_BACK);
+      Chevron(g_mv, bx2 + S(16), hy + bh / 2, -1, P_TEXT);
+      T(g_mv, bx2 + S(28), hy + bh / 2, bl, 10, P_TEXT, TA_LEFT | TA_VCENTER, FW_SEMIBOLD);
+      AddHit(g_mhits, M_BACK, bx2, hy, bw2, bh);
+      string gname, gsub;
+      GroupTitle(gname, gsub);
+      int maxT = bx2 - S(16) - ttx;
+      T(g_mv, ttx, hy + bh / 2 - S(8), Fit(g_mv, gname, maxT, 13, FW_BOLD), 13, P_TEXT, TA_LEFT | TA_VCENTER, FW_BOLD);
+      T(g_mv, ttx, hy + bh / 2 + S(13), Fit(g_mv, gsub + "  ·  " + ScopeLabel(), maxT, 9), 9, P_MUTED, TA_LEFT | TA_VCENTER);
+     }
+   else
+     {
+      MqlDateTime dd;
+      TimeToStruct(g_modalDay, dd);
+      string dstr = WDAYS[dd.day_of_week] + ", " + MONTHS[dd.mon - 1] + " " + IntegerToString(dd.day) + ", " + IntegerToString(dd.year);
+      T(g_mv, ttx, hy + bh / 2, dstr, 14, P_TEXT, TA_LEFT | TA_VCENTER, FW_BOLD);
+     }
    if(g_mHover == M_CLOSE)
       FillRR(g_mv, cbx, hy, bh, bh, S(9), A(P_SEG));
    int cc = S(6);
@@ -1197,6 +1656,10 @@ void DrawModal()
    g_mv.FillRectangle(trX + 1, py + S(52), trX + trW - 2, py + S(52), A(P_BORDER));
 
    double colF[7] = {0.03, 0.105, 0.235, 0.33, 0.405, 0.53, 0.62};
+   if(g_view == V_GROUP)
+     {   // wider time column: it shows the date as well
+      colF[1] = 0.15; colF[2] = 0.27; colF[3] = 0.355; colF[4] = 0.425; colF[5] = 0.54; colF[6] = 0.62;
+     }
    string colN[7] = {"Time", "Symbol", "Type", "Lots", "Profit", "R", "Comment"};
    int hdrY = py + S(52) + S(17);
    for(int c = 0; c < 7; c++)
@@ -1242,9 +1705,7 @@ void DrawModal()
          FillRR(g_mv, trX + S(6), top + S(2), trW - S(12) - sbW, rowH - S(4), S(8), A(P_SEG));
       AddHit(g_mhits, M_ROW + k, trX, top, trW - sbW, rowH);
 
-      MqlDateTime ct;
-      TimeToStruct(t.closeTime, ct);
-      T(g_mv, trX + (int)(trW * colF[0]), ry, TwoDigits(ct.hour) + ":" + TwoDigits(ct.min), 10, P_TEXT, TA_LEFT | TA_VCENTER);
+      T(g_mv, trX + (int)(trW * colF[0]), ry, TimeCell(t.closeTime), 10, P_TEXT, TA_LEFT | TA_VCENTER);
       T(g_mv, trX + (int)(trW * colF[1]), ry, Fit(g_mv, t.symbol, (int)(trW * (colF[2] - colF[1])) - S(6), 10, FW_SEMIBOLD),
         10, P_TEXT, TA_LEFT | TA_VCENTER, FW_SEMIBOLD);
       // type pill
@@ -1303,21 +1764,113 @@ void DrawModal()
    g_mv.Update(false);
   }
 
-void OpenModal(datetime day)
+void DrawModal()
   {
-   g_modalDay = day;
-   g_off = 0;
-   g_selTicket = 0;
-   g_mHover = -1;
+   if(!g_mvOn)
+      return;
+   if(g_view == V_RANK)
+      DrawRanking();
+   else
+      DrawTradeModal();
+  }
+
+bool EnsureModal()
+  {
    if(!g_mvOn)
      {
       if(!g_mv.CreateBitmapLabel(0, 0, PFX + "mv", 0, 0, g_W, g_H, COLOR_FORMAT_ARGB_NORMALIZE))
-         return;
+         return false;
       ObjectSetInteger(0, PFX + "mv", OBJPROP_SELECTABLE, false);
       ObjectSetInteger(0, PFX + "mv", OBJPROP_HIDDEN, true);
       g_mvOn = true;
      }
    ChartSetInteger(0, CHART_MOUSE_SCROLL, false);
+   return true;
+  }
+
+void OpenModal(datetime day)
+  {
+   if(!EnsureModal())
+      return;
+   g_view = V_DAY;
+   g_modalDay = day;
+   g_off = 0;
+   g_selTicket = 0;
+   g_mHover = -1;
+   DrawModal();
+   ChartRedraw();
+  }
+
+void OpenRanking(bool reset)
+  {
+   if(!EnsureModal())
+      return;
+   g_view = V_RANK;
+   if(reset)
+      g_rOff = 0;
+   g_mHover = -1;
+   DrawModal();
+   ChartRedraw();
+  }
+
+void OpenGroupAt(int pos)
+  {
+   GroupRec g[];
+   int ord[], rank[];
+   BuildGroups(g, ord, rank);
+   if(pos < 0 || pos >= ArraySize(ord))
+      return;
+   g_groupKey = g[ord[pos]].key;
+   g_view = V_GROUP;
+   g_off = 0;
+   g_selTicket = 0;
+   g_mHover = -1;
+   DrawModal();
+   ChartRedraw();
+  }
+
+// previous / next strategy in ranking order
+void GroupStep(int dir)
+  {
+   GroupRec g[];
+   int ord[], rank[];
+   BuildGroups(g, ord, rank);
+   int ng = ArraySize(ord), pos = -1;
+   for(int p = 0; p < ng; p++)
+      if(g[ord[p]].key == g_groupKey) { pos = p; break; }
+   int np = pos + dir;
+   if(pos < 0 || np < 0 || np >= ng)
+      return;
+   g_groupKey = g[ord[np]].key;
+   g_off = 0;
+   g_selTicket = 0;
+   DrawModal();
+   ChartRedraw();
+  }
+
+void SetRankOption(bool all, int groupBy)
+  {
+   g_rankAll = all;
+   g_groupBy = groupBy;
+   g_rOff = 0;
+   GlobalVariableSet(GvKey("rankAll"), g_rankAll ? 1.0 : 0.0);
+   GlobalVariableSet(GvKey("groupBy"), g_groupBy);
+   DrawModal();
+   ChartRedraw();
+  }
+
+void SetRankSort(int col)
+  {
+   if(col == g_rSortCol)
+      g_rSortDesc = !g_rSortDesc;
+   else
+     {
+      g_rSortCol = col;
+      g_rSortDesc = (col != 1);      // names A-Z, numbers largest first
+     }
+   g_rOff = 0;
+   GlobalVariableSet(GvKey("rSortCol"), g_rSortCol);
+   GlobalVariableSet(GvKey("rSortDesc"), g_rSortDesc ? 1.0 : 0.0);
    DrawModal();
    ChartRedraw();
   }
@@ -1330,6 +1883,7 @@ void CloseModal()
       g_mvOn = false;
      }
    g_modalDay = 0;
+   g_view = 0;
    ArrayResize(g_mhits, 0);
    ChartSetInteger(0, CHART_MOUSE_SCROLL, InpHidePriceChart ? false : g_prevScroll);
    ChartRedraw();
@@ -1339,7 +1893,10 @@ void ScrollTrades(int delta)
   {
    if(!g_mvOn)
       return;
-   g_off += delta;
+   if(g_view == V_RANK)
+      g_rOff += delta;
+   else
+      g_off += delta;
    DrawModal();
    ChartRedraw();
   }
@@ -1430,6 +1987,16 @@ int OnInit()
       g_sortCol  = (int)MathMax(0, MathMin(6, GlobalVariableGet(GvKey("sortCol"))));
       g_sortDesc = (GlobalVariableGet(GvKey("sortDesc")) > 0.5);
      }
+   if(GlobalVariableCheck(GvKey("rankAll")))
+     {
+      g_rankAll   = (GlobalVariableGet(GvKey("rankAll")) > 0.5);
+      g_groupBy   = (int)MathMax(0, MathMin(2, GlobalVariableGet(GvKey("groupBy"))));
+     }
+   if(GlobalVariableCheck(GvKey("rSortCol")))
+     {
+      g_rSortCol  = (int)MathMax(1, MathMin(6, GlobalVariableGet(GvKey("rSortCol"))));
+      g_rSortDesc = (GlobalVariableGet(GvKey("rSortDesc")) > 0.5);
+     }
 
    if(InpHidePriceChart)
      {
@@ -1477,6 +2044,10 @@ void OnDeinit(const int reason)
       GlobalVariableDel(GvKey("unitR"));
       GlobalVariableDel(GvKey("sortCol"));
       GlobalVariableDel(GvKey("sortDesc"));
+      GlobalVariableDel(GvKey("rankAll"));
+      GlobalVariableDel(GvKey("groupBy"));
+      GlobalVariableDel(GvKey("rSortCol"));
+      GlobalVariableDel(GvKey("rSortDesc"));
      }
    ChartRedraw();
   }
@@ -1511,10 +2082,16 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
       if(g_mvOn)
         {
          int k = HitTest(g_mhits, x, y);
+         int page = (g_view == V_RANK) ? g_rVis : g_vis;
          if(k == M_CLOSE)      CloseModal();
-         else if(k == M_PREV)  ModalStep(-1);
-         else if(k == M_NEXT)  ModalStep(+1);
-         else if(k == M_TRACK) ScrollTrades(y < g_thumbY ? -g_vis : (y > g_thumbY + g_thumbH ? g_vis : 0));
+         else if(k == M_BACK)  OpenRanking(false);
+         else if(k == M_PREV)  { if(g_view == V_GROUP) GroupStep(-1); else ModalStep(-1); }
+         else if(k == M_NEXT)  { if(g_view == V_GROUP) GroupStep(+1); else ModalStep(+1); }
+         else if(k == M_TRACK) ScrollTrades(y < g_thumbY ? -page : (y > g_thumbY + g_thumbH ? page : 0));
+         else if(k >= R_ROW)   OpenGroupAt(k - R_ROW);
+         else if(k >= R_SCOPE && k < R_SCOPE + 2) SetRankOption(k - R_SCOPE == 1, g_groupBy);
+         else if(k >= R_GRP && k < R_GRP + 3)     SetRankOption(g_rankAll, k - R_GRP);
+         else if(k >= R_HDR + 1 && k < R_HDR + 7) SetRankSort(k - R_HDR);
          else if(k >= M_HDR && k < M_HDR + 7)
            {
             SetSort(k - M_HDR);
@@ -1524,7 +2101,7 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
          else if(k >= M_ROW)
            {
             int idx[];
-            SortedDayTrades(g_modalDay, idx);
+            ModalTrades(idx);
             int r = k - M_ROW;
             if(r < ArraySize(idx))
               {
@@ -1541,6 +2118,7 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
       if(k == K_PREV)  { ShiftMonth(-1); return; }
       if(k == K_NEXT)  { ShiftMonth(+1); return; }
       if(k == K_THIS)  { GoToMonthOf(TodayKey()); RedrawAll(); return; }
+      if(k == K_RANK)  { OpenRanking(true); return; }
       if(k == K_THEME)
         {
          ApplyTheme(!g_dark);
@@ -1570,7 +2148,7 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
       if(g_mvOn)
         {
          int k = HitTest(g_mhits, x, y);
-         if(k != M_CLOSE && k != M_PREV && k != M_NEXT && k < M_ROW && !(k >= M_HDR && k < M_HDR + 7))
+         if(k == M_BODY || k == M_ROWS || k == M_TRACK || k == R_ROWS)
             k = -1;
          if(k != g_mHover)
            {
@@ -1594,16 +2172,27 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
      {
       int x = (int)(short)lparam, y = (int)(short)(lparam >> 16);
       int k = HitTest(g_mhits, x, y);
-      if(k == M_ROWS || k == M_TRACK || k >= M_ROW)
+      if(k == M_ROWS || k == R_ROWS || k == M_TRACK || k >= M_ROW)
          ScrollTrades(dparam > 0 ? -3 : 3);
       return;
      }
 
    if(id == CHARTEVENT_KEYDOWN)
      {
-      if(lparam == 27 && g_mvOn) { CloseModal(); return; }                                  // Esc
-      if(lparam == 37) { if(g_mvOn) ModalStep(-1); else ShiftMonth(-1); return; }           // Left
-      if(lparam == 39) { if(g_mvOn) ModalStep(+1); else ShiftMonth(+1); return; }           // Right
+      if(lparam == 27 && g_mvOn)                                                            // Esc
+        {
+         if(g_view == V_GROUP) OpenRanking(false); else CloseModal();
+         return;
+        }
+      if(lparam == 37 || lparam == 39)                                                      // Left / Right
+        {
+         int dir = (lparam == 37) ? -1 : 1;
+         if(!g_mvOn)                ShiftMonth(dir);
+         else if(g_view == V_DAY)   ModalStep(dir);
+         else if(g_view == V_GROUP) GroupStep(dir);
+         else if(!g_rankAll)        ShiftMonth(dir);
+         return;
+        }
       if(g_mvOn && lparam == 38) { ScrollTrades(-1); return; }                              // Up
       if(g_mvOn && lparam == 40) { ScrollTrades(+1); return; }                              // Down
       return;
