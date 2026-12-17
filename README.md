@@ -31,7 +31,7 @@ It reads your account history only. **It never opens, modifies or closes trades.
 - **Day details.** Click a day to see:
   - its total, win rate, best, worst and average trade
   - a P&L breakdown by symbol
-  - a trade list with time, symbol, side, lots, profit, R and comment
+  - a trade list with time, symbol, side, lots, profit, R and comment, sortable by any column
 - **Trade details.** Click a trade in the list to see its ticket, magic number, open and close times and prices, stop loss, 1R value, gross and fees, and the full comment.
 - **Light and dark themes**, switched with one click.
 - **Live updates.** When a trade closes, the dashboard redraws.
@@ -66,11 +66,12 @@ Use a chart you don't need for trading. By default the dashboard hides the candl
 | Switch light / dark theme | the moon / sun button |
 | Open a day | click a day that has trades |
 | Previous / next trading day (in day details) | `‹` `›` buttons, or the ← → keys |
+| Sort the trade list | click a column header (Time, Symbol, Type, Lots, Profit, R, Comment); click again to reverse |
 | Scroll the trade list | mouse wheel, ↑ ↓ keys, or click the scrollbar |
 | Show a trade's full details | click the trade |
 | Close day details | `×`, Esc, or click outside the panel |
 
-Your $ / R and theme choices are remembered for each chart, including when you change timeframe.
+Your $ / R, theme and sort choices are remembered for each chart, including when you change timeframe.
 
 ## Inputs
 
