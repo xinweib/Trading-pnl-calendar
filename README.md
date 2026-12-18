@@ -101,7 +101,7 @@ Your $ / R and theme choices are remembered for each chart, including when you c
   - If you moved the SL afterwards, the original value is still used.
   - Trades without an initial SL show "—" in R mode, unless *1R in account currency* is set. They are counted as "w/o SL" in the summaries.
 - **Win / loss.** A trade or day is a win if its net profit is above zero and a loss if it is below. Exactly zero counts as breakeven.
-- **Day colours** always follow the net money result. In R mode a day can therefore show a negative R on a green card. This happens when the day's trades without an SL made money while the ones with an SL lost.
+- **Day colours and Day win %** follow the unit on screen: the money result in $ mode, the R result in R mode. In R mode a day can therefore change colour, for example when its trades without an SL made money but the ones with an SL lost. A day whose trades all lack an SL shows "—" on a grey card and counts as flat.
 - **Weekly totals** cover the full calendar row, including days from the next or previous month at the start or end of the calendar.
 
 ## Requirements and notes
