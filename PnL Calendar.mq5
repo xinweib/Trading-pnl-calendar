@@ -575,7 +575,7 @@ void CalcMonth(MonthStats &m)
       if(v > 0) { m.winV += v; m.nWinV++; }
       else if(v < 0) { m.lossV += v; m.nLossV++; }
       if(g_trades[i].hasR) { m.rSum += g_trades[i].r; m.rN++; } else m.noR++;
-      dayP[td.day] += p;
+      dayP[td.day] += v;            // day result in the active unit ($ or R)
       dayC[td.day]++;
      }
    for(int d = 1; d <= 31; d++)
@@ -885,11 +885,13 @@ void DrawMain()
       cellTrades[i] = cnt[i];
       AddHit(g_hits, K_CELL + i, x, cy, colW, ch);
 
+      // colour by the value on screen: money in $ mode, R in R mode
+      double dv = g_unitR ? (rcnt[i] > 0 ? val[i] : 0.0) : pnl[i];
       color fill = P_CARD, bd = P_BORDER;
       if(cnt[i] > 0)
         {
-         if(pnl[i] > 0.0049)       { fill = P_WIN_BG;  bd = P_WIN_BD; }
-         else if(pnl[i] < -0.0049) { fill = P_LOSS_BG; bd = P_LOSS_BD; }
+         if(dv > 0.0049)       { fill = P_WIN_BG;  bd = P_WIN_BD; }
+         else if(dv < -0.0049) { fill = P_LOSS_BG; bd = P_LOSS_BD; }
          else                      { fill = P_BE_BG;   bd = P_BORDER; }
         }
       if(hov)
@@ -912,7 +914,7 @@ void DrawMain()
          while(cp > 9 && TW(g_cv, vs, cp, FW_BOLD) > colW - S(20))
             cp -= 1;
          int midY = cy + ch / 2 + S(4);
-         T(g_cv, tx, midY, vs, cp, g_unitR ? PnlColor(val[i]) : PnlColor(pnl[i]), TA_LEFT | TA_VCENTER, FW_BOLD);
+         T(g_cv, tx, midY, vs, cp, PnlColor(dv), TA_LEFT | TA_VCENTER, FW_BOLD);
          string sub = IntegerToString(cnt[i]) + (cnt[i] == 1 ? " trade" : " trades") + " · " +
                       DoubleToString(100.0 * win[i] / cnt[i], 0) + "%";
          if(cy + ch - (midY + S(20)) >= S(8))
