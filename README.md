@@ -48,6 +48,10 @@ It reads your account history only. **It never opens, modifies or closes trades.
 
 ![Day details with trade comments](examples/day-details.png)
 
+| Strategy ranking | A strategy's trades |
+|---|---|
+| ![Strategy ranking](examples/strategy-ranking.png) | ![A strategy's trades](examples/strategy-trades.png) |
+
 ## Installation
 
 **Easiest:** install it for free from the [MQL5 Market](https://www.mql5.com/en/market/product/218242). It appears under **Navigator → Expert Advisors → Market**.
