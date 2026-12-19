@@ -5,11 +5,27 @@
 //|  Click a day to see its stats, symbols and every trade with its  |
 //|  comment. The EA does not trade.                                 |
 //+------------------------------------------------------------------+
-#property version     "2.01"
+#property version     "2.1"
 #property description "P&L calendar dashboard with $ / R toggle, stats cards and day details."
 
 #include <Generic\HashMap.mqh>
 #include <Canvas\Canvas.mqh>
+
+enum ENUM_THEME
+  {
+   THEME_LIGHT    = 0,  // Light
+   THEME_DARK     = 1,  // Dark
+   THEME_MIDNIGHT = 2,  // Midnight
+   THEME_FOREST   = 3,  // Forest
+   THEME_PAPER    = 4,  // Paper
+   THEME_TERMINAL = 5   // Terminal
+  };
+
+enum ENUM_MINI_POS
+  {
+   MINI_TOP    = 0,   // Top of the chart
+   MINI_BOTTOM = 1    // Bottom of the chart
+  };
 
 enum ENUM_R_SOURCE
   {
@@ -29,7 +45,9 @@ input double InpFixedRisk      = 0;      // 1R in account currency (fixed mode, 
 
 input group "Display"
 input bool   InpStartInR         = false;  // Start in R mode (toggle on the dashboard)
-input bool   InpDarkMode         = false;  // Start in dark mode (toggle on the dashboard)
+input ENUM_THEME InpTheme        = THEME_LIGHT; // Colour theme (change it on the dashboard)
+input bool   InpStartMinimized   = false;  // Start minimised (toggle on the dashboard)
+input ENUM_MINI_POS InpMiniPos   = MINI_TOP; // Minimised strip position
 input bool   InpShowStats        = true;   // Show stats cards (when there is room)
 input bool   InpShowWeekly       = true;   // Show weekly total column
 input bool   InpWeekStartsMonday = false;  // Week starts on Monday
@@ -45,32 +63,86 @@ color P_PAGE, P_CARD, P_BORDER, P_TEXT, P_SUB, P_MUTED, P_FADED, P_GREEN, P_RED,
       P_SEG, P_TRACK, P_HOVER, P_SEL;
 bool  g_dark = false;
 
-void ApplyTheme(bool dark)
+#define N_THEMES 6
+string THEME_NAMES[N_THEMES] = {"Light", "Dark", "Midnight", "Forest", "Paper", "Terminal"};
+int    g_theme = 0;
+
+color Mix(color a, color b, double t)
+  {
+   int ar = (int)(a & 0xFF), ag = (int)((a >> 8) & 0xFF), ab = (int)((a >> 16) & 0xFF);
+   int br = (int)(b & 0xFF), bg = (int)((b >> 8) & 0xFF), bb = (int)((b >> 16) & 0xFF);
+   int r  = (int)MathRound(ar + (br - ar) * t);
+   int g  = (int)MathRound(ag + (bg - ag) * t);
+   int bl = (int)MathRound(ab + (bb - ab) * t);
+   return (color)(r | (g << 8) | (bl << 16));
+  }
+
+// builds a full palette from a few base colours
+void Palette(color page, color card, color border, color text, color sub, color muted,
+             color green, color red, color accent, bool dark)
   {
    g_dark = dark;
-   if(!dark)
+   P_PAGE = page;   P_CARD = card;   P_BORDER = border;
+   P_TEXT = text;   P_SUB = sub;     P_MUTED = muted;
+   P_FADED = Mix(card, muted, 0.45);
+   P_GREEN = green; P_RED = red;     P_ACCENT = accent;
+   P_WIN_BG  = Mix(card, green, dark ? 0.20 : 0.13);
+   P_WIN_BD  = Mix(card, green, dark ? 0.34 : 0.26);
+   P_LOSS_BG = Mix(card, red,   dark ? 0.20 : 0.12);
+   P_LOSS_BD = Mix(card, red,   dark ? 0.34 : 0.24);
+   P_BE_BG   = Mix(card, text,  dark ? 0.07 : 0.04);
+   P_WEEK_BG = Mix(card, page,  0.5);
+   P_SEG     = Mix(card, text,  dark ? 0.08 : 0.05);
+   P_TRACK   = Mix(card, text,  dark ? 0.20 : 0.15);
+   P_HOVER   = Mix(card, text,  dark ? 0.30 : 0.25);
+   P_SEL     = Mix(card, accent, dark ? 0.22 : 0.12);
+  }
+
+// sets the palette only; the chart itself is updated by ApplyChartMode()
+void ApplyTheme(int t)
+  {
+   g_theme = (int)MathMax(0, MathMin(N_THEMES - 1, t));
+   switch(g_theme)
      {
-      P_PAGE = C'244,245,249';  P_CARD = C'255,255,255';  P_BORDER = C'228,230,236';
-      P_TEXT = C'17,24,39';     P_SUB = C'75,85,99';      P_MUTED = C'136,143,158';
-      P_FADED = C'205,209,217'; P_GREEN = C'22,150,72';   P_RED = C'220,45,45';
-      P_WIN_BG = C'226,246,233'; P_WIN_BD = C'198,235,210';
-      P_LOSS_BG = C'253,229,229'; P_LOSS_BD = C'248,204,204';
-      P_BE_BG = C'241,242,246'; P_WEEK_BG = C'246,247,250'; P_ACCENT = C'99,102,241';
-      P_SEG = C'241,242,246';   P_TRACK = C'215,219,226'; P_HOVER = C'190,195,206';
-      P_SEL = C'236,238,255';
+      case THEME_DARK:
+         g_dark = true;
+         P_PAGE = C'14,14,17';     P_CARD = C'27,27,32';     P_BORDER = C'46,46,54';
+         P_TEXT = C'236,237,241';  P_SUB = C'172,176,188';   P_MUTED = C'122,126,140';
+         P_FADED = C'66,68,78';    P_GREEN = C'60,205,125';  P_RED = C'250,100,100';
+         P_WIN_BG = C'17,50,33';   P_WIN_BD = C'27,78,50';
+         P_LOSS_BG = C'60,23,27';  P_LOSS_BD = C'92,36,40';
+         P_BE_BG = C'36,36,43';    P_WEEK_BG = C'22,22,27';  P_ACCENT = C'129,140,248';
+         P_SEG = C'38,38,46';      P_TRACK = C'58,60,70';    P_HOVER = C'84,86,98';
+         P_SEL = C'38,40,66';
+         break;
+      case THEME_MIDNIGHT:
+         Palette(C'10,14,28', C'17,24,43', C'34,45,74', C'228,234,246', C'168,180,204', C'110,124,154',
+                 C'52,211,153', C'251,113,133', C'56,189,248', true);
+         break;
+      case THEME_FOREST:
+         Palette(C'12,22,16', C'20,35,26', C'38,60,46', C'230,240,232', C'170,194,178', C'116,144,126',
+                 C'134,239,172', C'248,113,113', C'250,204,21', true);
+         break;
+      case THEME_PAPER:
+         Palette(C'243,237,226', C'252,249,242', C'228,218,200', C'54,44,34', C'98,84,70', C'150,134,116',
+                 C'58,128,72', C'186,66,52', C'176,112,48', false);
+         break;
+      case THEME_TERMINAL:
+         Palette(C'0,0,0', C'13,13,13', C'42,42,42', C'232,232,232', C'170,170,170', C'115,115,115',
+                 C'0,210,90', C'255,72,72', C'255,193,7', true);
+         break;
+      default:
+         g_dark = false;
+         P_PAGE = C'244,245,249';  P_CARD = C'255,255,255';  P_BORDER = C'228,230,236';
+         P_TEXT = C'17,24,39';     P_SUB = C'75,85,99';      P_MUTED = C'136,143,158';
+         P_FADED = C'205,209,217'; P_GREEN = C'22,150,72';   P_RED = C'220,45,45';
+         P_WIN_BG = C'226,246,233'; P_WIN_BD = C'198,235,210';
+         P_LOSS_BG = C'253,229,229'; P_LOSS_BD = C'248,204,204';
+         P_BE_BG = C'241,242,246'; P_WEEK_BG = C'246,247,250'; P_ACCENT = C'99,102,241';
+         P_SEG = C'241,242,246';   P_TRACK = C'215,219,226'; P_HOVER = C'190,195,206';
+         P_SEL = C'236,238,255';
+         break;
      }
-   else
-     {
-      P_PAGE = C'14,14,17';     P_CARD = C'27,27,32';     P_BORDER = C'46,46,54';
-      P_TEXT = C'236,237,241';  P_SUB = C'172,176,188';   P_MUTED = C'122,126,140';
-      P_FADED = C'66,68,78';    P_GREEN = C'60,205,125';  P_RED = C'250,100,100';
-      P_WIN_BG = C'17,50,33';   P_WIN_BD = C'27,78,50';
-      P_LOSS_BG = C'60,23,27';  P_LOSS_BD = C'92,36,40';
-      P_BE_BG = C'36,36,43';    P_WEEK_BG = C'22,22,27';  P_ACCENT = C'129,140,248';
-      P_SEG = C'38,38,46';      P_TRACK = C'58,60,70';    P_HOVER = C'84,86,98';
-      P_SEL = C'38,40,66';
-     }
-   ChartSetInteger(0, CHART_COLOR_BACKGROUND, P_PAGE);
   }
 
 //+------------------------------------------------------------------+
@@ -123,6 +195,9 @@ struct HitBox { int key, x, y, w, h; };
 #define R_HDR    30         // + ranking column
 #define R_ROW    1000000    // + position in the ranking
 #define K_RANK   7
+#define K_MINI   8
+#define K_MENU   9          // theme menu background (swallows clicks)
+#define K_TITEM  200        // + theme index in the theme menu
 #define V_DAY    1
 #define V_RANK   2
 #define V_GROUP  3
@@ -158,6 +233,13 @@ int      g_groupBy = 0;            // 0 magic + comment, 1 magic, 2 comment
 int      g_rSortCol = 6;           // 1 Strategy, 2 Trades, 3 Win %, 4 PF, 5 Avg, 6 Net
 bool     g_rSortDesc = true;
 int      g_rOff = 0, g_rVis = 1;
+bool     g_mini = false;           // dashboard minimised to a one-week strip
+bool     g_menuOpen = false;       // theme menu open
+datetime g_miniStart = 0;          // first day of the week shown when minimised
+int      g_cvW = 0, g_cvH = 0;     // current size of the calendar canvas
+int      g_themeBtnX = 0, g_themeBtnY = 0;   // bottom-right corner of the theme button
+int      g_cvY = 0;                // chart y of the calendar canvas (non-zero when the strip sits at the bottom)
+bool     g_menuUp = false;         // theme menu opens above the button
 int      g_trackY = 0, g_thumbY = 0, g_thumbH = 0;
 
 string MONTHS[12] = {"January","February","March","April","May","June","July",
@@ -744,23 +826,128 @@ void StatsRow(CCanvas &cv, int x, int y, int w, int h, const MonthStats &m)
 //+------------------------------------------------------------------+
 //| Calendar (ref 3)                                                 |
 //+------------------------------------------------------------------+
-void ThemeIcon(CCanvas &cv, int cx, int cy, color bg)
+void ThemeIcon(CCanvas &cv, int cx, int cy)
+  {   // monochrome "contrast" glyph: a ring with its left half filled
+   double ro = MathMax(S(7.5), 6.0), w = MathMax(S(1.6), 1.6);
+   Arc(cv, cx, cy, ro, ro - w, 0, 2 * M_PI, A(P_TEXT));
+   Arc(cv, cx, cy, ro, -1, M_PI, 2 * M_PI, A(P_TEXT));
+  }
+
+void MinIcon(CCanvas &cv, int cx, int cy, bool expand)
   {
-   if(!g_dark)
-     {   // moon
-      Disc(cv, cx, cy, S(7), A(P_TEXT));
-      Disc(cv, cx + S(4), cy - S(3), S(6.5), A(bg));
+   int t = MathMax(S(1.6), 2);
+   if(!expand)
+     {   // minimise: a bar
+      Line(cv, cx - S(6), cy + S(4), cx + S(6), cy + S(4), P_TEXT, t);
+      return;
      }
-   else
-     {   // sun
-      Disc(cv, cx, cy, S(4), A(P_TEXT));
-      for(int k = 0; k < 8; k++)
+   // expand: a window outline
+   int s = S(6);
+   Line(cv, cx - s, cy - s, cx + s, cy - s, P_TEXT, t);
+   Line(cv, cx + s, cy - s, cx + s, cy + s, P_TEXT, t);
+   Line(cv, cx + s, cy + s, cx - s, cy + s, P_TEXT, t);
+   Line(cv, cx - s, cy + s, cx - s, cy - s, P_TEXT, t);
+  }
+
+void UnitToggle(int rx, int hy, int segW, int bh)
+  {
+   Card(g_cv, rx, hy, segW, bh, S(10), P_SEG, P_BORDER);
+   int half = (segW - S(8)) / 2;
+   int ax = g_unitR ? rx + S(4) + half : rx + S(4);
+   Card(g_cv, ax, hy + S(4), half, bh - S(8), S(7), P_CARD, P_BORDER);
+   string curLbl = g_cur;
+   StringTrimRight(curLbl);
+   T(g_cv, rx + S(4) + half / 2, hy + bh / 2, curLbl, 10.5, !g_unitR ? P_TEXT : (g_hover == K_USD ? P_SUB : P_MUTED), TA_CENTER | TA_VCENTER, FW_BOLD);
+   T(g_cv, rx + S(4) + half + half / 2, hy + bh / 2, "R", 10.5, g_unitR ? P_TEXT : (g_hover == K_R ? P_SUB : P_MUTED), TA_CENTER | TA_VCENTER, FW_BOLD);
+   AddHit(g_hits, K_USD, rx, hy, segW / 2, bh);
+   AddHit(g_hits, K_R, rx + segW / 2, hy, segW - segW / 2, bh);
+  }
+
+int MenuHeight() { return N_THEMES * S(38) + S(12); }
+
+void ThemeMenu()
+  {
+   int mw = S(220), rowH = S(38), mh = MenuHeight();
+   int x = MathMax(S(6), g_themeBtnX - mw), y = g_themeBtnY + S(6);
+   if(g_menuUp)
+      y = g_themeBtnY - S(32) - S(6) - mh;   // above the button (button height S(32))
+
+   // preview colours of every theme, then restore the active one
+   color sp[N_THEMES], sb[N_THEMES], sg[N_THEMES], sr[N_THEMES], sa[N_THEMES];
+   int cur = g_theme;
+   for(int i = 0; i < N_THEMES; i++)
+     {
+      ApplyTheme(i);
+      sp[i] = P_PAGE; sb[i] = P_BORDER; sg[i] = P_GREEN; sr[i] = P_RED; sa[i] = P_ACCENT;
+     }
+   ApplyTheme(cur);
+
+   FillRR(g_cv, x - S(2), y + S(2), mw + S(4), mh + S(4), S(14), A(clrBlack, 35));
+   Card(g_cv, x, y, mw, mh, S(12), P_CARD, P_BORDER);
+   AddHit(g_hits, K_MENU, x, y, mw, mh);
+   for(int i = 0; i < N_THEMES; i++)
+     {
+      int ry = y + S(6) + i * rowH, my = ry + rowH / 2;
+      if(g_hover == K_TITEM + i)
+         FillRR(g_cv, x + S(6), ry, mw - S(12), rowH, S(8), A(P_SEG));
+      int swx = x + S(16), swy = ry + S(8), sww = S(42), swh = rowH - S(16);
+      Card(g_cv, swx, swy, sww, swh, S(6), sp[i], sb[i]);
+      Disc(g_cv, swx + S(11), swy + swh / 2.0, S(4), A(sg[i]));
+      Disc(g_cv, swx + S(21), swy + swh / 2.0, S(4), A(sa[i]));
+      Disc(g_cv, swx + S(31), swy + swh / 2.0, S(4), A(sr[i]));
+      T(g_cv, swx + sww + S(14), my, THEME_NAMES[i], 10, P_TEXT, TA_LEFT | TA_VCENTER, i == g_theme ? FW_BOLD : FW_NORMAL);
+      if(i == g_theme)
         {
-         double a = k * M_PI / 4;
-         Line(cv, cx + (int)MathRound(MathCos(a) * S(6.5)), cy + (int)MathRound(MathSin(a) * S(6.5)),
-              cx + (int)MathRound(MathCos(a) * S(8.5)), cy + (int)MathRound(MathSin(a) * S(8.5)), P_TEXT, MathMax(S(1.6), 2));
+         int ck = x + mw - S(26);
+         Line(g_cv, ck - S(5), my, ck - S(1), my + S(4), P_ACCENT, MathMax(S(2), 2));
+         Line(g_cv, ck - S(1), my + S(4), ck + S(7), my - S(5), P_ACCENT, MathMax(S(2), 2));
         }
+      AddHit(g_hits, K_TITEM + i, x, ry, mw, rowH);
      }
+  }
+
+void EnsureCanvasSize(int w, int h)
+  {
+   w = MathMax(w, 1);
+   h = MathMax(h, 1);
+   if(w == g_cvW && h == g_cvH)
+      return;
+   g_cv.Resize(w, h);
+   ObjectSetInteger(0, PFX + "cv", OBJPROP_XSIZE, w);
+   ObjectSetInteger(0, PFX + "cv", OBJPROP_YSIZE, h);
+   g_cvW = w;
+   g_cvH = h;
+  }
+
+void SetCanvasY(int y)
+  {
+   if(y == g_cvY)
+      return;
+   ObjectSetInteger(0, PFX + "cv", OBJPROP_YDISTANCE, y);
+   g_cvY = y;
+  }
+
+datetime WeekStartOf(datetime d)
+  {
+   MqlDateTime t;
+   TimeToStruct(d, t);
+   int off = InpWeekStartsMonday ? (t.day_of_week + 6) % 7 : t.day_of_week;
+   return DayStart(d) - off * 86400;
+  }
+
+string Month3(int m) { return StringSubstr(MONTHS[m - 1], 0, 3); }
+
+string WeekLabel(datetime ws)
+  {
+   MqlDateTime a, b;
+   TimeToStruct(ws, a);
+   TimeToStruct(ws + 6 * 86400, b);
+   if(a.mon == b.mon)
+      return Month3(a.mon) + " " + IntegerToString(a.day) + " – " + IntegerToString(b.day) + ", " + IntegerToString(b.year);
+   if(a.year == b.year)
+      return Month3(a.mon) + " " + IntegerToString(a.day) + " – " + Month3(b.mon) + " " + IntegerToString(b.day) + ", " + IntegerToString(b.year);
+   return Month3(a.mon) + " " + IntegerToString(a.day) + ", " + IntegerToString(a.year) + " – " +
+          Month3(b.mon) + " " + IntegerToString(b.day) + ", " + IntegerToString(b.year);
   }
 
 void RankIcon(CCanvas &cv, int cx, int cy, color c)
@@ -771,10 +958,11 @@ void RankIcon(CCanvas &cv, int cx, int cy, color c)
    FillRR(cv, cx + w / 2 + g, base - S(6), w, S(6), MathMax(S(1), 1), A(c));
   }
 
-void DrawMain()
+void DrawFull()
   {
-   if(g_W <= 0 || g_H <= 0)
-      return;
+   g_menuUp = false;
+   SetCanvasY(0);
+   EnsureCanvasSize(g_W, g_H);
    g_cv.Erase(A(P_PAGE));
    ArrayResize(g_hits, 0);
 
@@ -796,8 +984,12 @@ void DrawMain()
    Chevron(g_cv, nx + bh / 2, hy + bh / 2, +1, P_TEXT);
    AddHit(g_hits, K_NEXT, nx, hy, bh, bh);
 
-   // right side: [$|R]  [theme]  [This month]
-   int rx = W - pad;
+   // right side: [$|R] [ranking] [theme] [This month] [minimise]
+   int rx = W - pad - bh;
+   Btn(g_cv, rx, hy, bh, bh, g_hover == K_MINI);
+   MinIcon(g_cv, rx + bh / 2, hy + bh / 2, false);
+   AddHit(g_hits, K_MINI, rx, hy, bh, bh);
+   rx -= S(10);
    string tmTxt = "This month";
    int tmW = TW(g_cv, tmTxt, 10, FW_SEMIBOLD) + S(30);
    rx -= tmW;
@@ -806,9 +998,11 @@ void DrawMain()
    AddHit(g_hits, K_THIS, rx, hy, tmW, bh);
 
    rx -= S(10) + bh;
-   Btn(g_cv, rx, hy, bh, bh, g_hover == K_THEME);
-   ThemeIcon(g_cv, rx + bh / 2, hy + bh / 2, g_hover == K_THEME ? P_SEG : P_CARD);
+   Btn(g_cv, rx, hy, bh, bh, g_hover == K_THEME || g_menuOpen);
+   ThemeIcon(g_cv, rx + bh / 2, hy + bh / 2);
    AddHit(g_hits, K_THEME, rx, hy, bh, bh);
+   g_themeBtnX = rx + bh;
+   g_themeBtnY = hy + bh;
 
    rx -= S(10) + bh;
    Btn(g_cv, rx, hy, bh, bh, g_hover == K_RANK);
@@ -817,16 +1011,7 @@ void DrawMain()
 
    int segW = S(88);
    rx -= S(10) + segW;
-   Card(g_cv, rx, hy, segW, bh, S(10), P_SEG, P_BORDER);
-   int half = (segW - S(8)) / 2;
-   int ax = g_unitR ? rx + S(4) + half : rx + S(4);
-   Card(g_cv, ax, hy + S(4), half, bh - S(8), S(7), P_CARD, P_BORDER);
-   string curLbl = g_cur;
-   StringTrimRight(curLbl);
-   T(g_cv, rx + S(4) + half / 2, hy + bh / 2, curLbl, 10.5, !g_unitR ? P_TEXT : (g_hover == K_USD ? P_SUB : P_MUTED), TA_CENTER | TA_VCENTER, FW_BOLD);
-   T(g_cv, rx + S(4) + half + half / 2, hy + bh / 2, "R", 10.5, g_unitR ? P_TEXT : (g_hover == K_R ? P_SUB : P_MUTED), TA_CENTER | TA_VCENTER, FW_BOLD);
-   AddHit(g_hits, K_USD, rx, hy, segW / 2, bh);
-   AddHit(g_hits, K_R, rx + segW / 2, hy, segW - segW / 2, bh);
+   UnitToggle(rx, hy, segW, bh);
 
    //--- dates shown
    MqlDateTime md;
@@ -983,7 +1168,177 @@ void DrawMain()
             T(g_cv, x + S(12), midY + S(20), IntegerToString(wd) + (wd == 1 ? " day" : " days"), 9, P_MUTED, TA_LEFT | TA_VCENTER);
         }
 
+   if(g_menuOpen)
+      ThemeMenu();
    g_cv.Update(false);
+  }
+
+//+------------------------------------------------------------------+
+//| Minimised view: one week in a strip at the top of the chart      |
+//+------------------------------------------------------------------+
+void DrawMini()
+  {
+   int pad = S(10), bh = S(32), gap = S(6), cellH = S(62);
+   int stripH = pad + bh + S(8) + cellH + pad;
+   int menuH  = g_menuOpen ? MenuHeight() + S(14) : 0;
+   bool bottom = (InpMiniPos == MINI_BOTTOM);
+   int cvH = MathMin(stripH + menuH, MathMax(g_H, stripH));
+   if(bottom)
+      menuH = cvH - stripH;
+   EnsureCanvasSize(g_W, cvH);                // the theme menu hangs below (top) or above (bottom) the strip
+   SetCanvasY(bottom ? MathMax(g_H - cvH, 0) : 0);
+   g_menuUp = bottom;
+   int oy = bottom ? menuH : 0;               // strip's y inside the canvas
+   g_cv.Erase(0);
+   g_cv.FillRectangle(0, oy, g_W - 1, oy + stripH - 1, A(P_PAGE));
+   int ly = bottom ? oy : oy + stripH - 1;    // divider on the side facing the chart
+   g_cv.FillRectangle(0, ly, g_W - 1, ly, A(P_BORDER));
+   ArrayResize(g_hits, 0);
+   int W = g_W, hy = oy + pad;
+
+   //--- week switcher
+   int bx = pad;
+   Btn(g_cv, bx, hy, bh, bh, g_hover == K_PREV);
+   Chevron(g_cv, bx + bh / 2, hy + bh / 2, -1, P_TEXT);
+   AddHit(g_hits, K_PREV, bx, hy, bh, bh);
+   string lbl = WeekLabel(g_miniStart);
+   int tx = bx + bh + S(14);
+   T(g_cv, tx, hy + bh / 2, lbl, 12, P_TEXT, TA_LEFT | TA_VCENTER, FW_BOLD);
+   int nx = tx + TW(g_cv, lbl, 12, FW_BOLD) + S(14);
+   Btn(g_cv, nx, hy, bh, bh, g_hover == K_NEXT);
+   Chevron(g_cv, nx + bh / 2, hy + bh / 2, +1, P_TEXT);
+   AddHit(g_hits, K_NEXT, nx, hy, bh, bh);
+   string twTxt = "This week";
+   int twW = TW(g_cv, twTxt, 9.5, FW_SEMIBOLD) + S(24), twX = nx + bh + S(10);
+   Btn(g_cv, twX, hy, twW, bh, g_hover == K_THIS);
+   T(g_cv, twX + twW / 2, hy + bh / 2, twTxt, 9.5, P_TEXT, TA_CENTER | TA_VCENTER, FW_SEMIBOLD);
+   AddHit(g_hits, K_THIS, twX, hy, twW, bh);
+
+   //--- right side: [$|R] [ranking] [theme] [expand]
+   int rx = W - pad - bh;
+   Btn(g_cv, rx, hy, bh, bh, g_hover == K_MINI);
+   MinIcon(g_cv, rx + bh / 2, hy + bh / 2, true);
+   AddHit(g_hits, K_MINI, rx, hy, bh, bh);
+   rx -= S(8) + bh;
+   Btn(g_cv, rx, hy, bh, bh, g_hover == K_THEME || g_menuOpen);
+   ThemeIcon(g_cv, rx + bh / 2, hy + bh / 2);
+   AddHit(g_hits, K_THEME, rx, hy, bh, bh);
+   g_themeBtnX = rx + bh;
+   g_themeBtnY = hy + bh;
+   rx -= S(8) + bh;
+   Btn(g_cv, rx, hy, bh, bh, g_hover == K_RANK);
+   RankIcon(g_cv, rx + bh / 2, hy + bh / 2, P_TEXT);
+   AddHit(g_hits, K_RANK, rx, hy, bh, bh);
+   int segW = S(80);
+   rx -= S(8) + segW;
+   UnitToggle(rx, hy, segW, bh);
+
+   //--- the week's days
+   double pnl[7], val[7];
+   int    cnt[7], win[7], rcnt[7];
+   ArrayInitialize(pnl, 0); ArrayInitialize(val, 0);
+   ArrayInitialize(cnt, 0); ArrayInitialize(win, 0); ArrayInitialize(rcnt, 0);
+   int nT = ArraySize(g_trades);
+   for(int i = 0; i < nT; i++)
+     {
+      if(g_trades[i].dayKey < g_miniStart)
+         continue;
+      long k = ((long)g_trades[i].dayKey - (long)g_miniStart) / 86400;
+      if(k < 0 || k >= 7)
+         continue;
+      pnl[k] += g_trades[i].profit;
+      val[k] += Val(g_trades[i]);
+      cnt[k]++;
+      if(g_trades[i].profit > 0) win[k]++;
+      if(g_trades[i].hasR) rcnt[k]++;
+     }
+   for(int i = 0; i < 42; i++)
+     {
+      cellTrades[i] = 0;
+      cellDate[i] = 0;
+     }
+
+   int cy = hy + bh + S(8);
+   int colW = (W - 2 * pad - gap * 7) / 8;
+   datetime today = TodayKey();
+   double wv = 0;
+   int wd = 0, wr = 0;
+   for(int i = 0; i < 7; i++)
+     {
+      datetime d = g_miniStart + i * 86400;
+      int x = pad + i * (colW + gap);
+      MqlDateTime dd;
+      TimeToStruct(d, dd);
+      cellDate[i] = d;
+      cellTrades[i] = cnt[i];
+      AddHit(g_hits, K_CELL + i, x, cy, colW, cellH);
+      wv += val[i];
+      wr += rcnt[i];
+      if(cnt[i] > 0) wd++;
+
+      double dv = g_unitR ? (rcnt[i] > 0 ? val[i] : 0.0) : pnl[i];
+      color fill = P_CARD, bd = P_BORDER;
+      if(cnt[i] > 0)
+        {
+         if(dv > 0.0049)       { fill = P_WIN_BG;  bd = P_WIN_BD; }
+         else if(dv < -0.0049) { fill = P_LOSS_BG; bd = P_LOSS_BD; }
+         else                  { fill = P_BE_BG;   bd = P_BORDER; }
+        }
+      if(g_hover == K_CELL + i && cnt[i] > 0)
+         bd = P_HOVER;
+      if(d == today)
+         Card(g_cv, x, cy, colW, cellH, S(9), fill, P_ACCENT, MathMax(S(2), 2));
+      else
+         Card(g_cv, x, cy, colW, cellH, S(9), fill, bd);
+
+      T(g_cv, x + S(10), cy + S(8), WDAYS[dd.day_of_week] + " " + IntegerToString(dd.day), 8.5,
+        d == today ? P_ACCENT : P_MUTED, TA_LEFT | TA_TOP, FW_SEMIBOLD);
+      if(cnt[i] > 0)
+        {
+         string vs = (g_unitR && rcnt[i] == 0) ? "—" : Fmt(val[i]);
+         double cp = 11;
+         while(cp > 8 && TW(g_cv, vs, cp, FW_BOLD) > colW - S(18))
+            cp -= 1;
+         T(g_cv, x + S(10), cy + S(34), vs, cp, PnlColor(dv), TA_LEFT | TA_VCENTER, FW_BOLD);
+         string sub = IntegerToString(cnt[i]) + (cnt[i] == 1 ? " trade" : " trades") + " · " +
+                      DoubleToString(100.0 * win[i] / cnt[i], 0) + "%";
+         T(g_cv, x + S(10), cy + cellH - S(12), Fit(g_cv, sub, colW - S(18), 8), 8, P_SUB, TA_LEFT | TA_VCENTER);
+        }
+     }
+
+   //--- week total
+   int x = pad + 7 * (colW + gap);
+   Card(g_cv, x, cy, colW, cellH, S(9), P_WEEK_BG, P_BORDER);
+   T(g_cv, x + S(10), cy + S(8), "Week", 8.5, P_MUTED, TA_LEFT | TA_TOP, FW_SEMIBOLD);
+   string ws = (g_unitR && wd > 0 && wr == 0) ? "—" : Fmt(wv);
+   double wp = 11;
+   while(wp > 8 && TW(g_cv, ws, wp, FW_BOLD) > colW - S(18))
+      wp -= 1;
+   T(g_cv, x + S(10), cy + S(34), ws, wp, PnlColor(wv), TA_LEFT | TA_VCENTER, FW_BOLD);
+   T(g_cv, x + S(10), cy + cellH - S(12), IntegerToString(wd) + (wd == 1 ? " day" : " days"), 8, P_MUTED, TA_LEFT | TA_VCENTER);
+
+   if(g_menuOpen)
+      ThemeMenu();
+   g_cv.Update(false);
+  }
+
+void DrawMain()
+  {
+   if(g_W <= 0 || g_H <= 0)
+      return;
+   if(g_mini)
+      DrawMini();
+   else
+      DrawFull();
+  }
+
+// candles, scrolling and background follow the view: hidden behind the full dashboard, back when minimised
+void ApplyChartMode()
+  {
+   bool hide = InpHidePriceChart && !g_mini;
+   ChartSetInteger(0, CHART_SHOW, hide ? false : (g_prevShow != 0));
+   ChartSetInteger(0, CHART_MOUSE_SCROLL, (hide || g_mvOn) ? false : (g_prevScroll != 0));
+   ChartSetInteger(0, CHART_COLOR_BACKGROUND, g_mini ? (color)g_prevBg : P_PAGE);
   }
 
 //+------------------------------------------------------------------+
@@ -1885,7 +2240,7 @@ void CloseModal()
    g_modalDay = 0;
    g_view = 0;
    ArrayResize(g_mhits, 0);
-   ChartSetInteger(0, CHART_MOUSE_SCROLL, InpHidePriceChart ? false : g_prevScroll);
+   ApplyChartMode();
    ChartRedraw();
   }
 
@@ -1947,6 +2302,40 @@ void ModalStep(int dir)
    ChartRedraw();
   }
 
+void SetMini(bool on)
+  {
+   g_mini = on;
+   g_menuOpen = false;
+   g_hover = -1;
+   if(on)
+     {
+      datetime today = TodayKey();
+      MqlDateTime t;
+      TimeToStruct(today, t);
+      if(t.year == g_year && t.mon == g_month)
+         g_miniStart = WeekStartOf(today);          // this week
+      else
+        {
+         MqlDateTime f;
+         ZeroMemory(f);
+         f.year = g_year; f.mon = g_month; f.day = 1;
+         g_miniStart = WeekStartOf(StructToTime(f)); // first week of the month on screen
+        }
+     }
+   else
+      GoToMonthOf(g_miniStart + 3 * 86400);           // open on the month of the week shown
+   GlobalVariableSet(GvKey("mini"), on ? 1.0 : 0.0);
+   ApplyChartMode();
+   RedrawAll();
+  }
+
+void MiniWeekStep(int dir)
+  {
+   g_miniStart += dir * 7 * 86400;
+   GoToMonthOf(g_miniStart + 3 * 86400);
+   RedrawAll();
+  }
+
 bool SyncSize()
   {
    int w = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
@@ -1955,7 +2344,6 @@ bool SyncSize()
       return false;
    g_W = MathMax(w, 1);
    g_H = MathMax(h, 1);
-   g_cv.Resize(g_W, g_H);
    if(g_mvOn)
       g_mv.Resize(g_W, g_H);
    return true;
@@ -1975,13 +2363,16 @@ int OnInit()
    g_prevBg     = ChartGetInteger(0, CHART_COLOR_BACKGROUND);
    g_prevMove   = ChartGetInteger(0, CHART_EVENT_MOUSE_MOVE);
 
-   bool dark = InpDarkMode;
-   if(GlobalVariableCheck(GvKey("dark")))
-      dark = (GlobalVariableGet(GvKey("dark")) > 0.5);
+   int theme = (int)InpTheme;
+   if(GlobalVariableCheck(GvKey("theme")))
+      theme = (int)GlobalVariableGet(GvKey("theme"));
+   g_mini = InpStartMinimized;
+   if(GlobalVariableCheck(GvKey("mini")))
+      g_mini = (GlobalVariableGet(GvKey("mini")) > 0.5);
    g_unitR = InpStartInR;
    if(GlobalVariableCheck(GvKey("unitR")))
       g_unitR = (GlobalVariableGet(GvKey("unitR")) > 0.5);
-   ApplyTheme(dark);
+   ApplyTheme(theme);
    if(GlobalVariableCheck(GvKey("sortCol")))
      {
       g_sortCol  = (int)MathMax(0, MathMin(6, GlobalVariableGet(GvKey("sortCol"))));
@@ -1998,11 +2389,7 @@ int OnInit()
       g_rSortDesc = (GlobalVariableGet(GvKey("rSortDesc")) > 0.5);
      }
 
-   if(InpHidePriceChart)
-     {
-      ChartSetInteger(0, CHART_SHOW, false);
-      ChartSetInteger(0, CHART_MOUSE_SCROLL, false);
-     }
+   ApplyChartMode();
    ChartSetInteger(0, CHART_FOREGROUND, false);
    ChartSetInteger(0, CHART_EVENT_MOUSE_WHEEL, true);
    ChartSetInteger(0, CHART_EVENT_MOUSE_MOVE, true);
@@ -2016,8 +2403,11 @@ int OnInit()
      }
    ObjectSetInteger(0, PFX + "cv", OBJPROP_SELECTABLE, false);
    ObjectSetInteger(0, PFX + "cv", OBJPROP_HIDDEN, true);
+   g_cvW = g_W;
+   g_cvH = g_H;
 
    GoToMonthOf(TodayKey());
+   g_miniStart = WeekStartOf(TodayKey());
    g_lastToday = TodayKey();
    LoadHistory();
    RedrawAll();
@@ -2040,7 +2430,8 @@ void OnDeinit(const int reason)
    ChartSetInteger(0, CHART_EVENT_MOUSE_MOVE, g_prevMove);
    if(reason == REASON_REMOVE || reason == REASON_PARAMETERS)
      {   // next attach / new inputs start from the input values
-      GlobalVariableDel(GvKey("dark"));
+      GlobalVariableDel(GvKey("theme"));
+      GlobalVariableDel(GvKey("mini"));
       GlobalVariableDel(GvKey("unitR"));
       GlobalVariableDel(GvKey("sortCol"));
       GlobalVariableDel(GvKey("sortDesc"));
@@ -2114,18 +2505,31 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
          else if(k < 0)        CloseModal();     // clicked outside the panel
          return;
         }
-      int k = HitTest(g_hits, x, y);
-      if(k == K_PREV)  { ShiftMonth(-1); return; }
-      if(k == K_NEXT)  { ShiftMonth(+1); return; }
-      if(k == K_THIS)  { GoToMonthOf(TodayKey()); RedrawAll(); return; }
-      if(k == K_RANK)  { OpenRanking(true); return; }
-      if(k == K_THEME)
-        {
-         ApplyTheme(!g_dark);
-         GlobalVariableSet(GvKey("dark"), g_dark ? 1.0 : 0.0);
+      int k = HitTest(g_hits, x, y - g_cvY);
+      if(g_menuOpen)
+        {   // any click closes the theme menu; a theme row also applies that theme
+         g_menuOpen = false;
+         if(k >= K_TITEM && k < K_TITEM + N_THEMES)
+           {
+            ApplyTheme(k - K_TITEM);
+            GlobalVariableSet(GvKey("theme"), g_theme);
+            ApplyChartMode();
+           }
          RedrawAll();
          return;
         }
+      if(k == K_MINI)  { SetMini(!g_mini); return; }
+      if(k == K_PREV)  { if(g_mini) MiniWeekStep(-1); else ShiftMonth(-1); return; }
+      if(k == K_NEXT)  { if(g_mini) MiniWeekStep(+1); else ShiftMonth(+1); return; }
+      if(k == K_THIS)
+        {
+         GoToMonthOf(TodayKey());
+         g_miniStart = WeekStartOf(TodayKey());
+         RedrawAll();
+         return;
+        }
+      if(k == K_RANK)  { OpenRanking(true); return; }
+      if(k == K_THEME) { g_menuOpen = true; RedrawAll(); return; }
       if(k == K_USD || k == K_R)
         {
          bool want = (k == K_R);
@@ -2158,7 +2562,7 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
            }
          return;
         }
-      int k = HitTest(g_hits, x, y);
+      int k = HitTest(g_hits, x, y - g_cvY);
       if(k != g_hover)
         {
          g_hover = k;
@@ -2179,6 +2583,7 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
 
    if(id == CHARTEVENT_KEYDOWN)
      {
+      if(lparam == 27 && g_menuOpen) { g_menuOpen = false; RedrawAll(); return; }          // Esc closes the theme menu
       if(lparam == 27 && g_mvOn)                                                            // Esc
         {
          if(g_view == V_GROUP) OpenRanking(false); else CloseModal();
@@ -2187,7 +2592,7 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
       if(lparam == 37 || lparam == 39)                                                      // Left / Right
         {
          int dir = (lparam == 37) ? -1 : 1;
-         if(!g_mvOn)                ShiftMonth(dir);
+         if(!g_mvOn)                { if(g_mini) MiniWeekStep(dir); else ShiftMonth(dir); }
          else if(g_view == V_DAY)   ModalStep(dir);
          else if(g_view == V_GROUP) GroupStep(dir);
          else if(!g_rankAll)        ShiftMonth(dir);
