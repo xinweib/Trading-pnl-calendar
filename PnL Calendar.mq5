@@ -5,7 +5,7 @@
 //|  Click a day to see its stats, symbols and every trade with its  |
 //|  comment. The EA does not trade.                                 |
 //+------------------------------------------------------------------+
-#property version     "2.00"
+#property version     "2.01"
 #property description "P&L calendar dashboard with $ / R toggle, stats cards and day details."
 
 #include <Generic\HashMap.mqh>
