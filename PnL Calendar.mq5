@@ -113,6 +113,7 @@ struct HitBox { int key, x, y, w, h; };
 #define M_BODY   4
 #define M_TRACK  5
 #define M_ROWS   6
+#define M_HDR    10         // + column index (sortable headers)
 #define M_ROW    1000       // + trade index within the day
 
 TradeRec g_trades[];
@@ -137,6 +138,8 @@ int      cellTrades[42];
 datetime g_modalDay = 0;
 int      g_off = 0, g_vis = 1, g_dayN = 0;
 ulong    g_selTicket = 0;
+int      g_sortCol = 0;          // 0 Time, 1 Symbol, 2 Type, 3 Lots, 4 Profit, 5 R, 6 Comment
+bool     g_sortDesc = false;
 int      g_trackY = 0, g_thumbY = 0, g_thumbH = 0;
 
 string MONTHS[12] = {"January","February","March","April","May","June","July",
@@ -976,6 +979,67 @@ void DayTrades(datetime day, int &idx[])
      }
   }
 
+// compare two trades for the active sort column; trades without R always go last on the R column
+int CompareTrades(int ia, int ib)
+  {
+   if(g_sortCol == 5 && g_trades[ia].hasR != g_trades[ib].hasR)
+      return g_trades[ia].hasR ? -1 : 1;
+   int c = 0;
+   switch(g_sortCol)
+     {
+      case 1: c = StringCompare(g_trades[ia].symbol, g_trades[ib].symbol, false); break;
+      case 2: c = g_trades[ia].dir - g_trades[ib].dir; break;
+      case 3: c = (g_trades[ia].lots < g_trades[ib].lots) ? -1 : (g_trades[ia].lots > g_trades[ib].lots ? 1 : 0); break;
+      case 4: c = (g_trades[ia].profit < g_trades[ib].profit) ? -1 : (g_trades[ia].profit > g_trades[ib].profit ? 1 : 0); break;
+      case 5: c = (g_trades[ia].r < g_trades[ib].r) ? -1 : (g_trades[ia].r > g_trades[ib].r ? 1 : 0); break;
+      case 6: c = StringCompare(g_trades[ia].comment, g_trades[ib].comment, false); break;
+     }
+   if(c != 0)
+      return g_sortDesc ? -c : c;
+   // ties (and the Time column) fall back to close time
+   int t = (g_trades[ia].closeTime < g_trades[ib].closeTime) ? -1 : (g_trades[ia].closeTime > g_trades[ib].closeTime ? 1 : 0);
+   return (g_sortCol == 0 && g_sortDesc) ? -t : t;
+  }
+
+// trades of a day in the order shown in the table
+void SortedDayTrades(datetime day, int &idx[])
+  {
+   DayTrades(day, idx);
+   int n = ArraySize(idx);
+   for(int a = 1; a < n; a++)
+     {
+      int v = idx[a], b = a - 1;
+      while(b >= 0 && CompareTrades(idx[b], v) > 0)
+        {
+         idx[b + 1] = idx[b];
+         b--;
+        }
+      idx[b + 1] = v;
+     }
+  }
+
+void SetSort(int col)
+  {
+   if(col == g_sortCol)
+      g_sortDesc = !g_sortDesc;
+   else
+     {
+      g_sortCol = col;
+      g_sortDesc = (col == 3 || col == 4 || col == 5);   // numbers start largest first
+     }
+   g_off = 0;
+   GlobalVariableSet(GvKey("sortCol"), g_sortCol);
+   GlobalVariableSet(GvKey("sortDesc"), g_sortDesc ? 1.0 : 0.0);
+  }
+
+void SortArrow(CCanvas &cv, int cx, int cy, bool desc, color c)
+  {
+   int s = MathMax(S(3.5), 3), t = MathMax(S(1.6), 2);
+   int d = desc ? 1 : -1;
+   Line(cv, cx - s, cy - d * s / 2, cx, cy + d * s / 2, c, t);
+   Line(cv, cx, cy + d * s / 2, cx + s, cy - d * s / 2, c, t);
+  }
+
 datetime AdjacentTradeDay(datetime from, int dir)
   {
    datetime best = 0;
@@ -1007,7 +1071,7 @@ void DrawModal()
    ArrayResize(g_mhits, 0);
 
    int idx[];
-   DayTrades(g_modalDay, idx);
+   SortedDayTrades(g_modalDay, idx);
    int n = ArraySize(idx);
    g_dayN = n;
 
@@ -1136,7 +1200,18 @@ void DrawModal()
    string colN[7] = {"Time", "Symbol", "Type", "Lots", "Profit", "R", "Comment"};
    int hdrY = py + S(52) + S(17);
    for(int c = 0; c < 7; c++)
-      T(g_mv, trX + (int)(trW * colF[c]), hdrY, colN[c], 9, P_MUTED, TA_LEFT | TA_VCENTER, FW_SEMIBOLD);
+     {
+      int hx = trX + (int)(trW * colF[c]);
+      int hx2 = (c < 6) ? trX + (int)(trW * colF[c + 1]) : trX + trW - S(6);
+      bool active = (c == g_sortCol), hh = (g_mHover == M_HDR + c);
+      if(hh)
+         FillRR(g_mv, hx - S(8), hdrY - S(13), hx2 - hx, S(26), S(7), A(P_SEG));
+      color hc = (active || hh) ? P_TEXT : P_MUTED;
+      T(g_mv, hx, hdrY, colN[c], 9, hc, TA_LEFT | TA_VCENTER, FW_SEMIBOLD);
+      if(active)
+         SortArrow(g_mv, hx + TW(g_mv, colN[c], 9, FW_SEMIBOLD) + S(10), hdrY, g_sortDesc, P_ACCENT);
+      AddHit(g_mhits, M_HDR + c, hx - S(8), hdrY - S(15), hx2 - hx, S(30));
+     }
    g_mv.FillRectangle(trX + 1, py + S(86), trX + trW - 2, py + S(86), A(P_BORDER));
 
    int footH = S(96);
@@ -1350,6 +1425,11 @@ int OnInit()
    if(GlobalVariableCheck(GvKey("unitR")))
       g_unitR = (GlobalVariableGet(GvKey("unitR")) > 0.5);
    ApplyTheme(dark);
+   if(GlobalVariableCheck(GvKey("sortCol")))
+     {
+      g_sortCol  = (int)MathMax(0, MathMin(6, GlobalVariableGet(GvKey("sortCol"))));
+      g_sortDesc = (GlobalVariableGet(GvKey("sortDesc")) > 0.5);
+     }
 
    if(InpHidePriceChart)
      {
@@ -1395,6 +1475,8 @@ void OnDeinit(const int reason)
      {   // next attach / new inputs start from the input values
       GlobalVariableDel(GvKey("dark"));
       GlobalVariableDel(GvKey("unitR"));
+      GlobalVariableDel(GvKey("sortCol"));
+      GlobalVariableDel(GvKey("sortDesc"));
      }
    ChartRedraw();
   }
@@ -1433,10 +1515,16 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
          else if(k == M_PREV)  ModalStep(-1);
          else if(k == M_NEXT)  ModalStep(+1);
          else if(k == M_TRACK) ScrollTrades(y < g_thumbY ? -g_vis : (y > g_thumbY + g_thumbH ? g_vis : 0));
+         else if(k >= M_HDR && k < M_HDR + 7)
+           {
+            SetSort(k - M_HDR);
+            DrawModal();
+            ChartRedraw();
+           }
          else if(k >= M_ROW)
            {
             int idx[];
-            DayTrades(g_modalDay, idx);
+            SortedDayTrades(g_modalDay, idx);
             int r = k - M_ROW;
             if(r < ArraySize(idx))
               {
@@ -1482,7 +1570,7 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
       if(g_mvOn)
         {
          int k = HitTest(g_mhits, x, y);
-         if(k != M_CLOSE && k != M_PREV && k != M_NEXT && k < M_ROW)
+         if(k != M_CLOSE && k != M_PREV && k != M_NEXT && k < M_ROW && !(k >= M_HDR && k < M_HDR + 7))
             k = -1;
          if(k != g_mHover)
            {
