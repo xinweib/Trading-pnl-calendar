@@ -4,6 +4,7 @@
 
 # PnL Calendar for MetaTrader 5
 
+![Version](https://img.shields.io/badge/Version-2.1-blue)
 ![Platform](https://img.shields.io/badge/Platform-MetaTrader%205-blue)
 ![Language](https://img.shields.io/badge/Language-MQL5%20(100%25%20Native)-brightgreen)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -38,7 +39,8 @@ It reads your account history only. **It never opens, modifies or closes trades.
   - covers the month on screen or your whole history
   - shows trades, win %, profit factor, average trade and net result, with medals for the top three
   - click a strategy to see all of its trades, the same way as a day
-- **Light and dark themes**, switched with one click.
+- **Minimise to one week.** Collapse the dashboard into a slim strip at the top or bottom of the chart that shows a single week, with the candles visible again underneath. Step through weeks, click a day for its details, and expand back with one click.
+- **Six colour themes**: Light, Dark, Midnight, Forest, Paper and Terminal, picked from a menu with a preview of each.
 - **Live updates.** When a trade closes, the dashboard redraws.
 - **Filters.** Limit the dashboard to one magic number or one symbol, for example to track a single EA.
 
@@ -51,6 +53,10 @@ It reads your account history only. **It never opens, modifies or closes trades.
 | Strategy ranking | A strategy's trades |
 |---|---|
 | ![Strategy ranking](examples/strategy-ranking.png) | ![A strategy's trades](examples/strategy-trades.png) |
+
+![Theme menu](examples/theme-menu.png)
+
+![Minimised one-week strip at the bottom of the chart](examples/minimized-strip.png)
 
 ## Installation
 
@@ -70,9 +76,11 @@ Use a chart you don't need for trading. By default the dashboard hides the candl
 | Action | How |
 |---|---|
 | Previous / next month | `‹` `›` buttons, or the ← → keys |
+| Minimise / expand the dashboard | the button at the far right of the header |
+| Previous / next week (minimised) | `‹` `›` buttons, or the ← → keys; **This week** jumps back |
 | Jump back to the current month | **This month** |
 | Switch between $ and R | the **$ \| R** toggle |
-| Switch light / dark theme | the moon / sun button |
+| Change colour theme | the theme button (half-filled circle), then pick a theme from the menu |
 | Open the strategy ranking | the podium button |
 | Change the ranking period or grouping | the switches above the ranking (month / all time, magic + comment / magic / comment) |
 | Sort the ranking | click a column header; click again to reverse |
@@ -84,7 +92,7 @@ Use a chart you don't need for trading. By default the dashboard hides the candl
 | Show a trade's full details | click the trade |
 | Close day details | `×`, Esc, or click outside the panel |
 
-Your $ / R, theme, sort and ranking choices are remembered for each chart, including when you change timeframe.
+Your $ / R, theme, minimised state, sort and ranking choices are remembered for each chart, including when you change timeframe.
 
 ## Inputs
 
@@ -96,12 +104,14 @@ Your $ / R, theme, sort and ranking choices are remembered for each chart, inclu
 | How 1R is measured | Initial stop loss | **Initial stop loss**: 1R is the money the trade would have lost at its original SL. **Fixed amount**: 1R is the amount set in the next input. |
 | 1R in account currency | `0` | 1R in account currency. In *Fixed amount* mode it applies to every trade. In *Initial stop loss* mode it is the fallback for trades opened without an SL. `0` means no fallback. |
 | Start in R mode (toggle on the dashboard) | `false` | Open the dashboard in R instead of currency. |
-| Start in dark mode (toggle on the dashboard) | `false` | Open the dashboard in dark mode. |
+| Colour theme (change it on the dashboard) | Light | Theme to start with: Light, Dark, Midnight, Forest, Paper or Terminal. |
+| Start minimised (toggle on the dashboard) | `false` | Open the dashboard as the one-week strip. |
+| Minimised strip position | Top of the chart | Put the one-week strip at the top or the bottom of the chart. |
 | Show stats cards (when there is room) | `true` | Show the stats row. It is hidden automatically when the chart window is too short. |
 | Show weekly total column | `true` | Show weekly totals on the right. |
 | Week starts on Monday | `false` | Use Monday first weeks instead of Sunday first. |
 | Extra UI scale | `1.0` | Make everything larger or smaller. |
-| Hide candles behind the dashboard | `true` | Hide the candles behind the dashboard. |
+| Hide candles behind the dashboard | `true` | Hide the candles behind the full dashboard. They always show when the dashboard is minimised. |
 | InpFont | `Segoe UI` | Font used for all text. |
 
 ## How the numbers are calculated
@@ -126,6 +136,19 @@ Your $ / R, theme, sort and ranking choices are remembered for each chart, inclu
 - It reads your full account history each time it updates. On accounts with a very large history, the first draw may take a moment.
 - In the Strategy Tester it only shows trades from the current test.
 - Text sizing follows your Windows display scaling. If anything looks cramped or oversized, change *Extra UI scale*.
+
+## Changelog
+
+### 2.1
+- **Minimise to one week**: collapse the dashboard into a one-week strip at the top or bottom of the chart, with the candles visible underneath.
+- **Six colour themes**: Light, Dark, Midnight, Forest, Paper and Terminal, picked from a menu.
+- **Strategy ranking**: rank results by magic number and/or comment, for the month or all time.
+- **Sortable trade lists**: sort day and strategy trades by any column.
+- **Fix**: in R mode, day colours and Day win % now follow the R result instead of the money result.
+
+### 2.0
+- Redesigned on a canvas with rounded cards, stats gauges and a profit-factor donut.
+- **$ / R toggle** to show everything in account currency or R multiples.
 
 ## License
 
