@@ -33,6 +33,11 @@ It reads your account history only. **It never opens, modifies or closes trades.
   - a P&L breakdown by symbol
   - a trade list with time, symbol, side, lots, profit, R and comment, sortable by any column
 - **Trade details.** Click a trade in the list to see its ticket, magic number, open and close times and prices, stop loss, 1R value, gross and fees, and the full comment.
+- **Strategy ranking.** One click ranks every strategy by its result, so you can see at a glance which EA is making money:
+  - groups trades by magic number + comment, by magic number only, or by comment only
+  - covers the month on screen or your whole history
+  - shows trades, win %, profit factor, average trade and net result, with medals for the top three
+  - click a strategy to see all of its trades, the same way as a day
 - **Light and dark themes**, switched with one click.
 - **Live updates.** When a trade closes, the dashboard redraws.
 - **Filters.** Limit the dashboard to one magic number or one symbol, for example to track a single EA.
@@ -42,6 +47,10 @@ It reads your account history only. **It never opens, modifies or closes trades.
 | ![Dark mode](examples/dashboard-dark.png) | ![R-multiple view](examples/r-multiple-view.png) |
 
 ![Day details with trade comments](examples/day-details.png)
+
+| Strategy ranking | A strategy's trades |
+|---|---|
+| ![Strategy ranking](examples/strategy-ranking.png) | ![A strategy's trades](examples/strategy-trades.png) |
 
 ## Installation
 
@@ -64,6 +73,10 @@ Use a chart you don't need for trading. By default the dashboard hides the candl
 | Jump back to the current month | **This month** |
 | Switch between $ and R | the **$ \| R** toggle |
 | Switch light / dark theme | the moon / sun button |
+| Open the strategy ranking | the podium button |
+| Change the ranking period or grouping | the switches above the ranking (month / all time, magic + comment / magic / comment) |
+| Sort the ranking | click a column header; click again to reverse |
+| See a strategy's trades | click it in the ranking; `‹` `›` or ← → step through strategies, **Ranking** or Esc goes back |
 | Open a day | click a day that has trades |
 | Previous / next trading day (in day details) | `‹` `›` buttons, or the ← → keys |
 | Sort the trade list | click a column header (Time, Symbol, Type, Lots, Profit, R, Comment); click again to reverse |
@@ -71,7 +84,7 @@ Use a chart you don't need for trading. By default the dashboard hides the candl
 | Show a trade's full details | click the trade |
 | Close day details | `×`, Esc, or click outside the panel |
 
-Your $ / R, theme and sort choices are remembered for each chart, including when you change timeframe.
+Your $ / R, theme, sort and ranking choices are remembered for each chart, including when you change timeframe.
 
 ## Inputs
 
@@ -103,6 +116,7 @@ Your $ / R, theme and sort choices are remembered for each chart, including when
   - Trades without an initial SL show "—" in R mode, unless *1R in account currency* is set. They are counted as "w/o SL" in the summaries.
 - **Win / loss.** A trade or day is a win if its net profit is above zero and a loss if it is below. Exactly zero counts as breakeven.
 - **Day colours and Day win %** follow the unit on screen: the money result in $ mode, the R result in R mode. In R mode a day can therefore change colour, for example when its trades without an SL made money but the ones with an SL lost. A day whose trades all lack an SL shows "—" on a grey card and counts as flat.
+- **Strategies** are grouped by the comment of the *opening* deal, so exit notes such as `[sl 1.2345]` or `[tp …]` don't split one EA into many rows. Trades with no comment are grouped as "(no comment)", and magic number 0 is shown as "Manual".
 - **Weekly totals** cover the full calendar row, including days from the next or previous month at the start or end of the calendar.
 
 ## Requirements and notes
